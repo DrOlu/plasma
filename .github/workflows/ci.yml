@@ -136,7 +136,7 @@ jobs:
         run: |
           mkdir -p sensors/whids
           curl -fsSL -A "plasma-deploy" -o whids-bundle.zip "$WHIDS_BUNDLE"
-          unzip -o -q whids-bundle.zip -d whids-bundle
+          python -c "import zipfile; zipfile.ZipFile('whids-bundle.zip').extractall('whids-bundle')"
           find whids-bundle -path "*whids/windows/whids-v*-amd64.exe" -exec cp {} sensors/whids/whids.exe \;
           test -s sensors/whids/whids.exe || { echo "FATAL: whids agent binary not found in bundle" >&2; ls -R whids-bundle >&2; exit 1; }
           ls -la sensors/whids
