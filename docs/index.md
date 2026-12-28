@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.33.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.34.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.33.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.34.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1097 tests</span>
+<span class="raft-badge">1123 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -178,6 +178,20 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 1.34.0
+
+- **Agentic-loop surface (P0–P2).** Plasma now ships the loop mechanics an autonomous agent needs:
+  - **Standard envelope + capabilities manifest.** `--json`/`--envelope` (or `PLASMA_ENVELOPE=1`) wraps every command as `{ok, data, error, warnings, next}` with stable exit codes; `plasma capabilities` lists every command and MCP tool with side-effect class.
+  - **Durable findings inbox.** `plasma inbox pull|ack|nack|stats` with cursors, leases and stable finding ids; `watch` and `estate sync` produce into it; an SSE stream (`/v1/events/stream`) pushes new findings.
+  - **Jobs.** `plasma job submit|status|wait|cancel` runs long commands detached with `--idempotency-key`.
+  - **Scoped agent tokens.** `plasma token issue` mints short-lived tokens with allowlists and budgets (calls/hour, actions, rows, bytes); serve and MCP enforce them; `plasma audit --session` reconstructs an agent's activity.
+  - **Policy-driven auto-approval.** `auto_approve` rules in config allow reversible actions to apply via `--auto` without a human plan; everything else stays plan-gated.
+  - **Idempotent apply.** `request_id` / `Idempotency-Key` returns the first result on retries.
+  - **Digest queries.** `query --fields --cursor --max-bytes` for bounded agent context.
+  - **One-call triage.** `plasma explain <finding_id>` returns the finding, nearby evidence and suggested next steps.
+  - **Agent eval harness.** `plasma eval agent --file scenarios.json` regression-tests CLI scenarios.
+- **Bug fix.** `serve`'s audit helper returned `None`, making every mutating HTTP call fail with "cannot write the audit row"; now returns its result.
 
 ## What's new in 1.33.0
 

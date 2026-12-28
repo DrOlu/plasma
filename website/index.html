@@ -358,7 +358,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="announce">
-  <b>v1.33.0 is out</b> &nbsp;·&nbsp; A continuously updated estate edge ledger with coverage that tells a quiet estate from a blind identity feed, still no log lake &nbsp;·&nbsp;
+  <b>v1.34.0 is out</b> &nbsp;·&nbsp; Agentic loops are here: durable findings inbox, jobs, scoped tokens with budgets, idempotent apply and a capabilities manifest — still no log lake &nbsp;·&nbsp;
   <a href="https://drolu.github.io/plasma/changelog/">read the changelog</a>
 </div>
 
@@ -366,7 +366,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
   <div class="wrap header-inner">
     <a class="brand" href="#top" aria-label="Plasma home">
       <span class="brand-mark" aria-hidden="true">P</span>
-      <span>Plasma</span><em>v1.33.0</em>
+      <span>Plasma</span><em>v1.34.0</em>
     </a>
     <nav class="nav-links" id="navLinks" aria-label="Sections">
       <a href="#architecture">Architecture</a>
@@ -406,6 +406,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
         <button class="nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">Agent</button>
         <div class="nav-menu">
           <a href="#agent-layer">Agent layer</a>
+          <a href="#agent-loops">Agentic loops</a>
           <a href="#neuralosd">Orchestration</a>
         </div>
       </div>
@@ -426,7 +427,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="reveal">
-      <span class="pill"><i></i> Windows EDR · on-device · v1.33.0</span>
+      <span class="pill"><i></i> Windows EDR · on-device · v1.34.0</span>
       <h1>No log lake.<br>No cloud.<br><span class="hl">No blind trust.</span></h1>
       <p class="sub">
         <strong>Detects always. Contains only when armed. Blocks only through Microsoft's own
@@ -490,7 +491,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
       <div class="stat"><div class="num"><span data-count="2">0</span></div><div class="lbl">prevention tiers</div></div>
       <div class="stat"><div class="num"><span data-count="25">0</span></div><div class="lbl">baseline rules</div></div>
       <div class="stat"><div class="num"><span data-count="4">0</span></div><div class="lbl">plugin kinds</div></div>
-      <div class="stat"><div class="num"><span data-count="1097">0</span></div><div class="lbl">tests passing</div></div>
+      <div class="stat"><div class="num"><span data-count="1123">0</span></div><div class="lbl">tests passing</div></div>
     </div>
   </div>
 </section>
@@ -645,6 +646,50 @@ plasma control audit verify</pre>
   </div>
 </section>
 
+
+<!-- AGENTIC LOOPS -->
+<section class="block" id="agent-loops">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Agentic loops · v1.34.0</span>
+      <h2>Built to be run by an agent, in a loop.</h2>
+      <p class="lede">Discover, pull, triage, act, ack. Plasma now ships the loop mechanics — a durable inbox, detached jobs, scoped tokens with budgets, idempotent applies and a machine-readable manifest — so an autonomous agent never has to guess or repeat itself.</p>
+    </div>
+
+    <div class="grid c3 reveal">
+      <div class="card">
+        <h3>One envelope, one manifest</h3>
+        <p><code>--json</code> wraps every command as <code>{ok, data, error, warnings, next}</code> with stable exit codes. <code>plasma capabilities</code> lists every command and MCP tool with its side-effect class — read, plan-gated or write.</p>
+        <div class="mini">plasma --json capabilities</div>
+      </div>
+      <div class="card">
+        <h3>Durable findings inbox</h3>
+        <p>Watch and estate sync append findings to one bounded queue. Pull with a cursor and lease, ack when done, nack to release. Stable ids dedupe repeated producers; SSE streams new findings.</p>
+        <div class="mini">plasma inbox pull --consumer bot · ack · nack</div>
+      </div>
+      <div class="card">
+        <h3>Jobs, not blocked calls</h3>
+        <p>Long-running commands run detached. Poll status, wait with a timeout, or cancel. An <code>--idempotency-key</code> makes a retried submission return the existing job.</p>
+        <div class="mini">plasma job submit --wait -- estate sync ...</div>
+      </div>
+      <div class="card">
+        <h3>Scoped tokens with budgets</h3>
+        <p>Short-lived tokens allowlist commands/tools and cap calls per hour, actions, rows and bytes. Serve and MCP enforce them; the token id is the session in the audit log.</p>
+        <div class="mini">plasma token issue --allow query,inbox --actions 5</div>
+      </div>
+      <div class="card">
+        <h3>Auto-approve the reversible</h3>
+        <p>Rules in <code>config.json</code> pre-approve reversible actions for named targets. Dry-run plan still created and consumed; kill switch still wins; everything else stays plan-gated.</p>
+        <div class="mini">plasma actuate apply ... --apply --auto</div>
+      </div>
+      <div class="card">
+        <h3>Triage in one call</h3>
+        <p><code>plasma explain &lt;finding_id&gt;</code> returns the finding, bounded nearby evidence and suggested next commands. Query digest mode keeps agent context small.</p>
+        <div class="mini">plasma explain 1a2b3c · query --fields --cursor --max-bytes</div>
+      </div>
+    </div>
+  </div>
+</section>
 
 <!-- NEURALOSD ORCHESTRATOR -->
 <section class="block alt" id="neuralosd">
@@ -1636,7 +1681,7 @@ POST /v1/exec        run one CLI argv</pre>
       <div class="card c-lime">
         <h3>Tested on a live estate</h3>
         <p>Two Windows Server hosts: signed updates, 25 baseline + 259 Sigma rules, behavioural profiles, Sysmon FileDelete, canaries, fleet correlation, AppLocker/egress apply-and-rollback drills, DTrace runs, Atomic Red Team and TTPForge/ForgeArmory simulations — plus the field WHIDS dump-tree hang, recovered and permanently bounded.</p>
-        <div class="mini">1097 unit tests · 21 skipped</div>
+        <div class="mini">1123 unit tests · 21 skipped</div>
       </div>
       <div class="card c-orange">
         <h3>Known limits</h3>
@@ -1729,7 +1774,7 @@ POST /v1/exec        run one CLI argv</pre>
       <p>Install the signed release, point the harness at the MCP server, and let the policy engine decide what the model is allowed to do.</p>
     </div>
     <div class="cta-actions">
-      <a class="btn dark" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.33.0</a>
+      <a class="btn dark" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.34.0</a>
       <a class="btn pink" href="https://drolu.github.io/plasma/getting-started/">Read the docs</a>
     </div>
   </div>
@@ -1749,6 +1794,7 @@ POST /v1/exec        run one CLI argv</pre>
         <ul>
           <li><a href="#architecture">Architecture</a></li>
           <li><a href="#agent-layer">Agent layer</a></li>
+          <li><a href="#agent-loops">Agentic loops</a></li>
           <li><a href="#canaries">Canaries</a></li>
           <li><a href="#memory">Memory</a></li>
           <li><a href="#investigation">Investigation</a></li>

@@ -1,0 +1,297 @@
+"""Asynchronous jobs for agentic loops.
+
+Long-running commands (fleet pull, estate sync, plugin runs, ...) can be
+submitted as jobs instead of blocking a tool call. Jobs are stored in
+``<root>/jobs/jobs.json``; a detached child process runs the command and
+writes its output to ``<root>/jobs/<id>.out`` / ``.err``.
+
+An optional ``idempotency_key`` makes a retried submission return the
+existing job instead of running again.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import flock
+
+SCHEMA = 1
+TERMINAL = ("succeeded", "failed", "cancelled", "lost")
+PREVIEW_BYTES = 4000
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def jobs_dir(root) -> Path:
+    return Path(root) / "jobs"
+
+
+def _index(root) -> Path:
+    return jobs_dir(root) / "jobs.json"
+
+
+def _load(root) -> dict:
+    path = _index(root)
+    if not path.exists():
+        return {"schema": SCHEMA, "next": 1, "jobs": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return {"schema": SCHEMA, "next": 1, "jobs": {}}
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), dict):
+        return {"schema": SCHEMA, "next": 1, "jobs": {}}
+    data.setdefault("next", len(data["jobs"]) + 1)
+    return data
+
+
+def _save(root, data: dict) -> None:
+    path = _index(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _child_prefix() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, "-m", "plasma.cli"]
+
+
+def _pid_alive(pid) -> bool:
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def _finalize(root: Path, jid: str, state: str, exit_code=None,
+              error: str | None = None) -> dict:
+    with flock.locked(_index(root)):
+        data = _load(root)
+        job = data["jobs"].get(jid)
+        if job is None:
+            return {"ok": False, "error": f"no such job: {jid}"}
+        job["state"] = state
+        job["finished_at"] = _now()
+        job["exit_code"] = exit_code
+        if error:
+            job["error"] = str(error)[:500]
+        _save(root, data)
+        return {"ok": True, "job": _public(job)}
+
+
+def _public(job: dict, root=None, preview: bool = True) -> dict:
+    out = {k: v for k, v in job.items() if k not in ("pid",)}
+    if preview and root is not None:
+        for key, name in (("stdout_preview", "stdout_path"),
+                          ("stderr_preview", "stderr_path")):
+            path = job.get(name)
+            if path:
+                try:
+                    blob = Path(root, path).read_bytes()
+                    out[key] = blob[-PREVIEW_BYTES:].decode("utf-8", "replace")
+                except OSError:
+                    out[key] = ""
+    return out
+
+
+def submit(root, argv: list[str], idempotency_key: str | None = None,
+           timeout_seconds: int | None = None, wait: bool = False,
+           runner=None) -> dict:
+    """Create a job and start it. `runner` is a test hook:
+    ``callable(argv) -> (exit_code, stdout, stderr)``."""
+    root = Path(root)
+    argv = [str(a) for a in (argv or [])]
+    if not argv:
+        return {"ok": False, "error": "empty job argv"}
+    key = str(idempotency_key)[:200] if idempotency_key else None
+    with flock.locked(_index(root)):
+        data = _load(root)
+        if key:
+            for job in data["jobs"].values():
+                if job.get("idempotency_key") == key and \
+                        job.get("state") not in ("failed", "cancelled", "lost"):
+                    job["deduplicated"] = True
+                    return {"ok": True, "deduplicated": True,
+                            "job": _public(job, root)}
+        jid = f"job-{int(data['next']):04d}"
+        data["next"] = int(data["next"]) + 1
+        job = {
+            "id": jid,
+            "argv": argv,
+            "idempotency_key": key,
+            "state": "queued",
+            "created_at": _now(),
+            "started_at": None,
+            "finished_at": None,
+            "exit_code": None,
+            "timeout_seconds": int(timeout_seconds) if timeout_seconds else None,
+            "pid": None,
+            "stdout_path": None,
+            "stderr_path": None,
+            "error": None,
+        }
+        data["jobs"][jid] = job
+        _save(root, data)
+
+    out_path = jobs_dir(root) / f"{jid}.out"
+    err_path = jobs_dir(root) / f"{jid}.err"
+    with flock.locked(_index(root)):
+        data = _load(root)
+        job = data["jobs"][jid]
+        job["stdout_path"] = str(out_path.relative_to(root))
+        job["stderr_path"] = str(err_path.relative_to(root))
+        _save(root, data)
+
+    if runner is not None:
+        try:
+            exit_code, stdout, stderr = runner(argv)
+        except Exception as exc:  # noqa: BLE001 - a test runner failing is data
+            exit_code, stdout, stderr = 1, "", str(exc)
+        out_path.write_text(stdout or "", encoding="utf-8")
+        err_path.write_text(stderr or "", encoding="utf-8")
+        state = "succeeded" if exit_code == 0 else "failed"
+        res = _finalize(root, jid, state, exit_code=exit_code)
+        job = res.get("job") or {}
+        job["stdout_preview"] = (stdout or "")[-PREVIEW_BYTES:]
+        job["stderr_preview"] = (stderr or "")[-PREVIEW_BYTES:]
+        return {"ok": True, "deduplicated": False, "job": job}
+
+    cmd = _child_prefix() + ["job", "_run", "--root", str(root), "--id", jid]
+    flags = 0
+    if os.name == "nt":
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | \
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, creationflags=flags,
+            start_new_session=(os.name != "nt"))
+    except OSError as exc:
+        _finalize(root, jid, "failed", error=f"cannot start job: {exc}")
+        return {"ok": False, "error": f"cannot start job: {exc}", "job": {"id": jid}}
+    with flock.locked(_index(root)):
+        data = _load(root)
+        pipeline = data["jobs"].get(jid)
+        if pipeline is not None:
+            pipeline["pid"] = proc.pid
+            pipeline["state"] = "running"
+            pipeline["started_at"] = _now()
+            _save(root, data)
+    if wait:
+        job = wait(root, jid, timeout=timeout_seconds or 300)
+        return {"ok": job.get("state") == "succeeded", "deduplicated": False,
+                "job": job}
+    with flock.locked(_index(root)):
+        data = _load(root)
+        return {"ok": True, "deduplicated": False,
+                "job": _public(data["jobs"][jid], root)}
+
+
+def _run_child(root, jid: str) -> int:
+    """Worker entry point: run the job command and record its result."""
+    root = Path(root)
+    with flock.locked(_index(root)):
+        data = _load(root)
+        job = data["jobs"].get(jid)
+        if job is None:
+            return 2
+        job["state"] = "running"
+        job["pid"] = os.getpid()
+        job["started_at"] = job.get("started_at") or _now()
+        argv = list(job["argv"])
+        timeout = job.get("timeout_seconds")
+        out_path = root / job["stdout_path"]
+        err_path = root / job["stderr_path"]
+        _save(root, data)
+    exit_code, stdout, stderr = 1, b"", b""
+    error = None
+    try:
+        proc = subprocess.run(argv, capture_output=True,
+                              timeout=timeout if timeout else None,
+                              check=False)
+        exit_code, stdout, stderr = proc.returncode, proc.stdout, proc.stderr
+    except subprocess.TimeoutExpired as exc:
+        exit_code = 124
+        error = f"timeout after {exc.timeout}s"
+        stdout = exc.stdout or b""
+        stderr = exc.stderr or b""
+    except OSError as exc:
+        error = f"cannot run: {exc}"
+    out_path.write_bytes(stdout or b"")
+    err_path.write_bytes(stderr or b"")
+    state = "succeeded" if exit_code == 0 and not error else "failed"
+    _finalize(root, jid, state, exit_code=exit_code, error=error)
+    return 0 if state == "succeeded" else 1
+
+
+def status(root, jid: str) -> dict:
+    root = Path(root)
+    data = _load(root)
+    job = data["jobs"].get(jid)
+    if job is None:
+        return {"ok": False, "error": f"no such job: {jid}", "code": "NOT_FOUND"}
+    if job.get("state") == "running" and job.get("pid") and \
+            not _pid_alive(job.get("pid")):
+        # The worker vanished without recording a result.
+        _finalize(root, jid, "lost", error="worker exited without a result")
+        job = _load(root)["jobs"].get(jid, job)
+    return {"ok": True, "job": _public(job, root)}
+
+
+def wait(root, jid: str, timeout: float = 300.0) -> dict:
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    while True:
+        res = status(root, jid)
+        if not res.get("ok"):
+            return res
+        if res["job"].get("state") in TERMINAL:
+            return res["job"]
+        if time.monotonic() > deadline:
+            return {"ok": False, "error": f"job {jid} still running after "
+                                           f"{timeout}s", "code": "TIMEOUT",
+                    "job": res["job"]}
+        time.sleep(0.05)
+
+
+def cancel(root, jid: str) -> dict:
+    root = Path(root)
+    data = _load(root)
+    job = data["jobs"].get(jid)
+    if job is None:
+        return {"ok": False, "error": f"no such job: {jid}"}
+    if job.get("state") in TERMINAL:
+        return {"ok": True, "job": _public(job, root), "cancelled": False}
+    pid = job.get("pid")
+    if pid:
+        try:
+            os.kill(int(pid), 15)
+        except OSError:
+            pass
+    _finalize(root, jid, "cancelled", error="cancelled by request")
+    return {"ok": True, "cancelled": True,
+            "job": _public(_load(root)["jobs"][jid], root)}
+
+
+def list_jobs(root, limit: int = 50) -> dict:
+    data = _load(root)
+    jobs = sorted(data["jobs"].values(),
+                  key=lambda j: str(j.get("created_at") or ""), reverse=True)
+    jobs = jobs[:max(1, min(int(limit), 200))]
+    return {"ok": True, "count": len(jobs), "jobs": jobs}

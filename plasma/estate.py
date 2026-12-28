@@ -784,6 +784,11 @@ def sync(inventory_path, out_dir, window_minutes: int = DEFAULT_WINDOW_MINUTES,
             json.dumps(report, indent=1, sort_keys=True) + "\n",
             encoding="utf-8")
         os.replace(finding_tmp, finding_path)
+        try:
+            from . import inbox as inbox_mod
+            inbox_mod.ingest(out, report.get("findings") or [], source="estate")
+        except OSError:
+            pass
         return {
             "ok": True,
             "out_dir": str(out),

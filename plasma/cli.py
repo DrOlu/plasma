@@ -22,27 +22,35 @@ from pathlib import Path
 from . import (
     __version__,
     actuate,
+    agent_tokens,
     agentstate,
     anomaly,
     assurance,
+    autoapprove,
     autoupdate,
     canary,
     canary_pipe,
     canary_shield,
     canary_tokens,
+    capabilities,
     chain,
     coverage,
     deep,
     drift,
     enforce,
+    envelope,
     estate,
     evals,
+    evals_agent,
     evidence,
     fim,
     fleet,
     health,
+    idempotency,
     identity,
+    inbox,
     intercept,
+    jobs,
     killswitch,
     ledger,
     memory,
@@ -73,6 +81,9 @@ from . import (
 )
 from . import (
     detect as detect_mod,
+)
+from . import (
+    explain as explain_mod,
 )
 from . import help as helpmod
 from . import mcp as mcp_server
@@ -1514,9 +1525,34 @@ def cmd_actuate_actions(args) -> int:
 
 
 def cmd_actuate_apply(args) -> int:
+    fp = idempotency.fingerprint({"tool": "actuate", "action": args.action,
+                                  "target": args.target, "apply": args.apply})
+    request_id = getattr(args, "request_id", None)
+    cached = idempotency.lookup(args.root, request_id, fp)
+    if cached is not None:
+        print(json.dumps(cached, indent=2, default=str))
+        return 0
+    auto = getattr(args, "auto", False)
+    if args.apply and args.plan is None and auto:
+        rule = autoapprove.match(args.root, args.action, args.target)
+        if rule is None:
+            print(json.dumps({"ok": False, "code": "REFUSED",
+                              "error": "auto-approval is not permitted for this "
+                                       "action/target by auto_approve policy"}))
+            return 2
+        dry = actuate.execute(args.action, args.root, target=args.target,
+                              reason=f"auto-approved: {rule.get('reason') or rule['action']}",
+                              apply=False, timeout=args.timeout)
+        if "error" in dry:
+            print(json.dumps(dry))
+            return 2
+        args.plan = dry["id"]
+        args.reason = f"auto-approved: {rule.get('reason') or rule['action']}"
     result = actuate.execute(
         args.action, args.root, target=args.target, reason=args.reason,
         apply=args.apply, timeout=args.timeout, plan=args.plan)
+    if request_id and "error" not in result:
+        idempotency.store(args.root, request_id, fp, result)
     print(json.dumps(result, indent=2, default=str))
     # 2 = refused (plan/guard/kill switch), 3 = execution or verification
     # failure, 1 = malformed request or data error.
@@ -2070,6 +2106,40 @@ def _query_spec_from_args(args) -> dict:
     return spec
 
 
+def _query_paginate(result: dict, args) -> dict:
+    """Apply --fields, --cursor and --max-bytes to a query result."""
+    if not isinstance(result, dict):
+        return result
+    key = "rows" if isinstance(result.get("rows"), list) else (
+        "events" if isinstance(result.get("events"), list) else None)
+    if key is None:
+        return result
+    rows = result[key]
+    cursor = max(0, int(getattr(args, "cursor", 0) or 0))
+    fields = [f.strip() for f in str(getattr(args, "fields", "") or "").split(",")
+              if f.strip()]
+    original_count = len(rows)
+    if fields:
+        rows = [{k: row.get(k) for k in fields if k in row} for row in rows
+                if isinstance(row, dict)]
+    rows = rows[cursor:]
+    max_bytes = int(getattr(args, "max_bytes", 0) or 0)
+    truncated = False
+    if max_bytes > 0:
+        total = len(json.dumps(result, default=str))
+        while rows and total > max_bytes:
+            rows.pop()
+            truncated = True
+            total = len(json.dumps({**result, key: rows, "truncated": True},
+                                   default=str))
+    out = dict(result)
+    out[key] = rows
+    out["truncated"] = truncated or bool(result.get("truncated"))
+    has_more = truncated or (cursor + len(rows) < original_count)
+    out["next_cursor"] = (cursor + len(rows)) if has_more else None
+    return out
+
+
 def cmd_query(args) -> int:
     try:
         spec = _query_spec_from_args(args)
@@ -2079,6 +2149,7 @@ def cmd_query(args) -> int:
     except (query_mod.QueryError, OSError) as exc:
         _emit({"ok": False, "error": str(exc)[:500], "code": "QUERY_ERROR"})
         return 1
+    result = _query_paginate(result, args)
     if args.out:
         try:
             Path(args.out).write_text(json.dumps(result, indent=2,
@@ -3235,7 +3306,12 @@ def cmd_fleet_scan(args) -> int:
 # Agent-native trust layer (v1.7.0)
 # ---------------------------------------------------------------------------
 
+_ENVELOPE = False
+
+
 def _emit(obj) -> None:
+    if _ENVELOPE:
+        obj = envelope.wrap(obj)
     print(json.dumps(obj, indent=2, default=str))
 
 
@@ -3520,12 +3596,168 @@ def cmd_help(args) -> int:
     return 0
 
 
+
+# ---------------------------------------------------------------------------
+# Agent loop surface: capabilities, inbox, jobs, tokens, explain, eval
+# ---------------------------------------------------------------------------
+
+def cmd_capabilities(args) -> int:
+    _emit(capabilities.manifest())
+    return 0
+
+
+def cmd_inbox_pull(args) -> int:
+    res = inbox.pull(args.root, consumer=args.consumer, cursor=args.cursor,
+                     limit=args.limit, lease_seconds=args.lease)
+    _emit(res)
+    return 0
+
+
+def cmd_inbox_list(args) -> int:
+    _emit(inbox.list_items(args.root, status=args.status, limit=args.limit))
+    return 0
+
+
+def cmd_inbox_ack(args) -> int:
+    _emit(inbox.ack(args.root, args.ids, consumer=args.consumer))
+    return 0
+
+
+def cmd_inbox_nack(args) -> int:
+    _emit(inbox.nack(args.root, args.ids, consumer=args.consumer,
+                     reason=args.reason or ""))
+    return 0
+
+
+def cmd_inbox_stats(args) -> int:
+    _emit(inbox.stats(args.root))
+    return 0
+
+
+def cmd_job_submit(args) -> int:
+    argv = list(args.argv or [])
+    if argv and argv[0] == "--":
+        argv = argv[1:]
+    res = jobs.submit(args.root, argv, idempotency_key=args.idempotency_key,
+                      timeout_seconds=args.timeout, wait=args.wait)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_job_status(args) -> int:
+    res = jobs.status(args.root, args.id)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_job_list(args) -> int:
+    _emit(jobs.list_jobs(args.root, limit=args.limit))
+    return 0
+
+
+def cmd_job_wait(args) -> int:
+    res = jobs.wait(args.root, args.id, timeout=args.timeout)
+    _emit({"ok": res.get("state") == "succeeded", "job": res})
+    return 0 if res.get("state") == "succeeded" else 1
+
+
+def cmd_job_cancel(args) -> int:
+    res = jobs.cancel(args.root, args.id)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_job_run(args) -> int:
+    return jobs._run_child(args.root, args.id)
+
+
+def cmd_token_issue(args) -> int:
+    res = agent_tokens.issue(
+        args.root, label=args.label,
+        allow=[a for a in (args.allow or "").split(",") if a],
+        deny=[a for a in (args.deny or "").split(",") if a],
+        expires_minutes=args.expires, calls_per_hour=args.calls,
+        actions=args.actions, max_rows=args.rows, max_bytes=args.bytes,
+        read_only=args.read_only, tenant=args.tenant)
+    _emit(res)
+    return 0
+
+
+def cmd_token_list(args) -> int:
+    _emit(agent_tokens.list_tokens(args.root))
+    return 0
+
+
+def cmd_token_revoke(args) -> int:
+    res = agent_tokens.revoke(args.root, args.id)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_token_inspect(args) -> int:
+    res = agent_tokens.verify(args.root, args.token, name=args.command or None)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_explain(args) -> int:
+    res = explain_mod.explain(args.root, args.finding_id,
+                              events_path=args.events,
+                              window_minutes=args.window, limit=args.limit)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_eval_agent(args) -> int:
+    res = evals_agent.run_file(args.file, root=args.root)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def _audit_log_path(root) -> Path:
+    return Path(root) / "serve" / "audit.jsonl"
+
+
+def cmd_audit(args) -> int:
+    """Reconstruct agent activity: serve audit rows + ledger rows."""
+    rows = []
+    path = _audit_log_path(args.root)
+    if path.exists():
+        for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if args.session and str(row.get("session") or "") != args.session:
+                continue
+            rows.append({"source": "serve", **row})
+    try:
+        from . import ledger as ledger_mod
+        for row in ledger_mod.tail(args.root, limit=args.last or 50):
+            if args.session:
+                ctx = row.get("context") or {}
+                if str(ctx.get("session") or "") != args.session:
+                    continue
+            rows.append({"source": "ledger", **row})
+    except Exception as exc:  # noqa: BLE001 - audit must not fail on a missing ledger
+        rows.append({"source": "ledger", "error": str(exc)[:120]})
+    rows = rows[-max(1, min(int(args.last or 50), 500)):]
+    _emit({"ok": True, "session": args.session, "count": len(rows),
+           "rows": rows})
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="plasma",
         usage="plasma [-h] [--version] <command> [<args>...]",
         description="Plasma EDR bundle tooling")
     p.add_argument("--version", action="version", version=f"plasma {__version__}")
+    p.add_argument("--envelope", "--json", dest="envelope", action="store_true",
+                   help="wrap output in the stable agent envelope "
+                        "{ok,data,error,warnings,next}")
     sub = p.add_subparsers(dest="command", required=True)
 
     m = sub.add_parser("manifest", help="create or verify a bundle manifest")
@@ -3864,6 +4096,12 @@ def build_parser() -> argparse.ArgumentParser:
     qp.add_argument("--max-rows", dest="max_rows", type=int,
                     default=query_mod.DEFAULT_MAX_ROWS)
     qp.add_argument("--out", default=None)
+    qp.add_argument("--fields", default=None,
+                    help="comma-separated subset of row fields to return (digest mode)")
+    qp.add_argument("--cursor", type=int, default=0,
+                    help="row offset to resume from (pagination)")
+    qp.add_argument("--max-bytes", dest="max_bytes", type=int, default=0,
+                    help="cap JSON payload bytes; rows beyond it are dropped and truncated=true")
     qp.set_defaults(func=cmd_query)
 
     dt = sub.add_parser("detect",
@@ -4088,6 +4326,10 @@ def build_parser() -> argparse.ArgumentParser:
                           "entry for this exact action+target")
     acx.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
     acx.add_argument("--timeout", type=int, default=60)
+    acx.add_argument("--auto", action="store_true",
+                     help="apply a reversible action under an auto_approve policy rule")
+    acx.add_argument("--request-id", dest="request_id", default=None,
+                     help="idempotency key for retried applies")
     acx.set_defaults(func=cmd_actuate_apply)
     acj = acs.add_parser("journal", help="read the actuate journal")
     acj.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
@@ -4923,13 +5165,132 @@ def build_parser() -> argparse.ArgumentParser:
                     help="machine-readable catalog (all commands or one topic)")
     hp.set_defaults(func=cmd_help)
 
+
+    cap = sub.add_parser("capabilities",
+                         help="machine-readable command and tool manifest for agents")
+    cap.add_argument("--root", default=None)
+    cap.set_defaults(func=cmd_capabilities)
+
+    ibx = sub.add_parser("inbox", help="durable findings inbox for agent loops")
+    ibxs = ibx.add_subparsers(dest="inbox_action", required=True)
+    ibp = ibxs.add_parser("pull", help="claim pending findings with a lease")
+    ibp.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    ibp.add_argument("--consumer", default="agent")
+    ibp.add_argument("--cursor", type=int, default=0)
+    ibp.add_argument("--limit", type=int, default=inbox.DEFAULT_LIMIT)
+    ibp.add_argument("--lease", type=int, default=inbox.DEFAULT_LEASE_SECONDS)
+    ibp.set_defaults(func=cmd_inbox_pull)
+    ibl = ibxs.add_parser("list", help="list inbox items")
+    ibl.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    ibl.add_argument("--status", choices=["new", "acked"], default=None)
+    ibl.add_argument("--limit", type=int, default=100)
+    ibl.set_defaults(func=cmd_inbox_list)
+    iba = ibxs.add_parser("ack", help="acknowledge findings")
+    iba.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    iba.add_argument("ids", nargs="+")
+    iba.add_argument("--consumer", default="agent")
+    iba.set_defaults(func=cmd_inbox_ack)
+    ibn = ibxs.add_parser("nack", help="release findings (nack)")
+    ibn.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    ibn.add_argument("ids", nargs="+")
+    ibn.add_argument("--consumer", default="agent")
+    ibn.add_argument("--reason", default="")
+    ibn.set_defaults(func=cmd_inbox_nack)
+    ibs = ibxs.add_parser("stats", help="inbox counts")
+    ibs.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    ibs.set_defaults(func=cmd_inbox_stats)
+
+    jb = sub.add_parser("job", help="asynchronous jobs for long-running commands")
+    jbs = jb.add_subparsers(dest="job_action", required=True)
+    jsub = jbs.add_parser("submit", help="start a job (optionally idempotent)")
+    jsub.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    jsub.add_argument("--idempotency-key", dest="idempotency_key", default=None)
+    jsub.add_argument("--timeout", type=int, default=None)
+    jsub.add_argument("--wait", action="store_true")
+    jsub.add_argument("argv", nargs=argparse.REMAINDER)
+    jsub.set_defaults(func=cmd_job_submit)
+    jst = jbs.add_parser("status", help="job status")
+    jst.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    jst.add_argument("--id", required=True)
+    jst.set_defaults(func=cmd_job_status)
+    jls = jbs.add_parser("list", help="list jobs")
+    jls.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    jls.add_argument("--limit", type=int, default=50)
+    jls.set_defaults(func=cmd_job_list)
+    jwt = jbs.add_parser("wait", help="wait for a job to finish")
+    jwt.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    jwt.add_argument("--id", required=True)
+    jwt.add_argument("--timeout", type=float, default=300)
+    jwt.set_defaults(func=cmd_job_wait)
+    jcn = jbs.add_parser("cancel", help="cancel a running job")
+    jcn.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    jcn.add_argument("--id", required=True)
+    jcn.set_defaults(func=cmd_job_cancel)
+    jrn = jbs.add_parser("_run", help=argparse.SUPPRESS)
+    jrn.add_argument("--root", required=True)
+    jrn.add_argument("--id", required=True)
+    jrn.set_defaults(func=cmd_job_run)
+
+    tkn = sub.add_parser("token", help="scoped agent tokens with budgets")
+    tkns = tkn.add_subparsers(dest="token_action", required=True)
+    tki = tkns.add_parser("issue", help="mint a scoped agent token")
+    tki.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    tki.add_argument("--label", default="agent")
+    tki.add_argument("--allow", default="", help="comma list of allowed command/tool prefixes")
+    tki.add_argument("--deny", default="", help="comma list of denied prefixes")
+    tki.add_argument("--expires", type=int, default=agent_tokens.DEFAULT_EXPIRES_MINUTES)
+    tki.add_argument("--calls", type=int, default=agent_tokens.DEFAULT_CALLS_PER_HOUR)
+    tki.add_argument("--actions", type=int, default=agent_tokens.DEFAULT_ACTIONS)
+    tki.add_argument("--rows", type=int, default=agent_tokens.DEFAULT_MAX_ROWS)
+    tki.add_argument("--bytes", type=int, default=agent_tokens.DEFAULT_MAX_BYTES)
+    tki.add_argument("--read-only", dest="read_only", action="store_true")
+    tki.add_argument("--tenant", default=None)
+    tki.set_defaults(func=cmd_token_issue)
+    tkl = tkns.add_parser("list", help="list tokens (never the secret)")
+    tkl.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    tkl.set_defaults(func=cmd_token_list)
+    tkr = tkns.add_parser("revoke", help="revoke a token")
+    tkr.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    tkr.add_argument("--id", required=True)
+    tkr.set_defaults(func=cmd_token_revoke)
+    tki2 = tkns.add_parser("inspect", help="verify a token against a command")
+    tki2.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    tki2.add_argument("--token", required=True)
+    tki2.add_argument("--command", default=None)
+    tki2.set_defaults(func=cmd_token_inspect)
+
+    exp = sub.add_parser("explain", help="one-call triage for an inbox finding")
+    exp.add_argument("finding_id")
+    exp.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    exp.add_argument("--events", default=None)
+    exp.add_argument("--window", type=int, default=5)
+    exp.add_argument("--limit", type=int, default=20)
+    exp.set_defaults(func=cmd_explain)
+
+    evag = evls.add_parser("agent", help="run agent scenario fixtures against the CLI")
+    evag.add_argument("--file", required=True)
+    evag.add_argument("--root", default=None)
+    evag.set_defaults(func=cmd_eval_agent)
+
+    aud = sub.add_parser("audit", help="agent activity audit (serve + ledger), filterable by session")
+    aud.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    aud.add_argument("--session", default=None)
+    aud.add_argument("--last", type=int, default=50)
+    aud.set_defaults(func=cmd_audit)
+
     helpmod.install(p)
     return p
 
 
 def main(argv=None) -> int:
+    global _ENVELOPE
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    _ENVELOPE = bool(getattr(args, "envelope", False)) or \
+        os.environ.get("PLASMA_ENVELOPE", "").strip().lower() in ("1", "true", "yes")
+    try:
+        return args.func(args)
+    finally:
+        _ENVELOPE = False
 
 
 if __name__ == "__main__":

@@ -3836,4 +3836,189 @@ _add("estate status", _c(
     safety=READ_ONLY,
 ))
 
+# ---- agent loop surface ----------------------------------------------------
+
+_add("capabilities", _c(
+    "machine-readable manifest of every command and MCP tool",
+    """Lists every CLI command and MCP tool with its flags, side-effect class
+(read, plan_gated, write), the standard JSON envelope shape, and the stable
+exit codes. An agent can discover what it may call without scraping --help.
+
+Run with the global --json/--envelope flag to receive the standard envelope
+{ok, data, error, warnings, next}.""",
+    [("Manifest", "plasma capabilities"),
+     ("Envelope", "plasma --json capabilities")],
+    safety=READ_ONLY,
+    notes=["side_effect is read, plan_gated (dry-run by default, --apply needs a plan) or write.",
+           "Pass --json before the subcommand (or set PLASMA_ENVELOPE=1) for the standard envelope."],
+    see_also=["help", "mcp"],
+
+))
+
+_add("inbox", _c(
+    "durable findings inbox for agentic loops",
+    """Producers (watch, estate sync) append findings to one bounded queue. A
+consumer pulls with a cursor and a lease, acks finished items, and can nack
+to release a claim. Every finding gets a stable id derived from its content,
+so repeated producers dedupe.""",
+    [("Pull pending", "plasma inbox pull --consumer agent --limit 20"),
+     ("Ack", "plasma inbox ack <id> --consumer agent"),
+     ("Stats", "plasma inbox stats")],
+    safety=LOCAL_WRITE,
+    notes=["Claims expire after --lease seconds so a crashed consumer cannot wedge the queue.",
+           "A row nacked three times by the same consumer is parked."],
+    see_also=["watch", "explain"],
+))
+
+_add("inbox pull", _c(
+    "claim pending findings with a lease",
+    "Returns up to --limit claimable items newer than --cursor, each with an id and finding payload.",
+    [("Pull", "plasma inbox pull --consumer agent --cursor 0 --limit 20 --lease 60")],
+    safety=LOCAL_WRITE,
+    see_also=["inbox ack", "inbox nack"],
+))
+_add("inbox list", _c(
+    "list inbox items",
+    "Lists inbox rows, optionally filtered to new or acked.",
+    [("List pending", "plasma inbox list --status new --limit 50")],
+    safety=READ_ONLY,
+))
+_add("inbox ack", _c(
+    "acknowledge findings",
+    "Marks one or more finding ids as acked for a consumer.",
+    [("Ack one", "plasma inbox ack 1a2b3c4d5e6f7a8b --consumer agent")],
+    safety=LOCAL_WRITE,
+))
+_add("inbox nack", _c(
+    "release claimed findings",
+    "Releases a claim and records why the item was not handled.",
+    [("Nack", "plasma inbox nack 1a2b3c4d5e6f7a8b --consumer agent --reason 'duplicate'")],
+    safety=LOCAL_WRITE,
+))
+_add("inbox stats", _c(
+    "inbox counts",
+    "Shows total, pending, acked and claimed row counts plus the seq range.",
+    [("Stats", "plasma inbox stats")],
+    safety=READ_ONLY,
+))
+
+_add("job", _c(
+    "asynchronous jobs for long-running commands",
+    """Submit a CLI command as a detached job and poll it instead of blocking
+a tool call. Jobs are stored under <root>/jobs; stdout/stderr are captured to
+files with a bounded preview. --idempotency-key makes a retried submission
+return the existing job.""",
+    [("Submit", "plasma job submit --idempotency-key pull-1 --wait -- estate sync --inventory inv.json --out-dir estate"),
+     ("Status", "plasma job status --id job-0001"),
+     ("Cancel", "plasma job cancel --id job-0001")],
+    safety=LOCAL_WRITE,
+    notes=["Long-running commands (watch --loop, fleet pull, estate sync, plugin run) return a job id immediately with --wait omitted.",
+           "A worker that vanishes without recording a result becomes state=lost."],
+    see_also=["job submit", "job status"],
+))
+_add("job submit", _c(
+    "start a job",
+    "Spawns a detached worker running the argv after --, with idempotency and optional --wait.",
+    [("Idempotent", "plasma job submit --idempotency-key sync-1 -- estate sync --inventory inv.json --out-dir estate")],
+    safety=LOCAL_WRITE,
+))
+_add("job status", _c(
+    "job status",
+    "Returns the job record incl. state, exit_code and bounded output previews.",
+    [("Status", "plasma job status --id job-0001")],
+    safety=READ_ONLY,
+))
+_add("job list", _c(
+    "list jobs",
+    "Newest jobs first.",
+    [("List", "plasma job list --limit 20")],
+    safety=READ_ONLY,
+))
+_add("job _run", _c(
+    "internal job worker entry point",
+    "Internal: runs a submitted job command and records its result. Not for direct use.",
+    [("Worker", "plasma job _run --root .plasma --id job-0001")],
+    safety=LOCAL_WRITE,
+    hidden=True,
+))
+
+_add("job wait", _c(
+    "wait for a job",
+    "Blocks until the job reaches a terminal state or the timeout expires.",
+    [("Wait", "plasma job wait --id job-0001 --timeout 120")],
+    safety=READ_ONLY,
+))
+_add("job cancel", _c(
+    "cancel a running job",
+    "Terminates the worker (if any) and records state=cancelled.",
+    [("Cancel", "plasma job cancel --id job-0001")],
+    safety=LOCAL_WRITE,
+))
+
+_add("token", _c(
+    "scoped agent tokens with budgets",
+    """Mints short-lived tokens for agents that narrow what a caller may do
+through serve and MCP: an allowlist of command/tool prefixes, optional
+read-only mode, and budgets (calls/hour, actions, max rows, max bytes). Only
+a SHA-256 of the secret is stored; the plaintext is shown once at issue.""",
+    [("Issue", "plasma token issue --label triage-bot --allow query,inbox,watch,explain --expires 60 --calls 100 --actions 5"),
+     ("List", "plasma token list"),
+     ("Revoke", "plasma token revoke --id tok-0001")],
+    safety=LOCAL_WRITE,
+    notes=["The token id doubles as the session id in serve audit rows (plasma audit --session).",
+           "Budgets are enforced by serve and MCP; a token cannot call a command outside --allow."],
+    see_also=["serve", "audit"],
+))
+_add("token issue", _c(
+    "mint a scoped agent token",
+    "Returns the token once. Options: --allow, --deny, --expires minutes, --calls per hour, --actions, --rows, --bytes, --read-only, --tenant.",
+    [("Issue", "plasma token issue --label x --allow query,inbox --expires 30 --calls 50 --actions 0 --read-only")],
+    safety=LOCAL_WRITE,
+))
+_add("token list", _c(
+    "list tokens",
+    "Lists token metadata and usage; never prints secrets.",
+    [("List", "plasma token list")],
+    safety=READ_ONLY,
+))
+_add("token revoke", _c(
+    "revoke a token",
+    "Immediately invalidates a token.",
+    [("Revoke", "plasma token revoke --id tok-0001")],
+    safety=LOCAL_WRITE,
+))
+_add("token inspect", _c(
+    "verify a token",
+    "Checks a token's validity and whether it may call a given command.",
+    [("Inspect", "plasma token inspect --token $T --command query")],
+    safety=READ_ONLY,
+))
+
+_add("explain", _c(
+    "one-call triage for an inbox finding",
+    """Given an inbox finding id, returns the finding, nearby evidence rows from
+the event store and suggested next commands (dry-run previews only — nothing
+is executed). Collapses a multi-call triage loop into one call.""",
+    [("Explain", "plasma explain 1a2b3c4d5e6f7a8b")],
+    safety=READ_ONLY,
+    notes=["Evidence is bounded to a +/-5 minute window around the first event, same host.",
+           "Suggested actions are strings for the agent to preview; none are executed."],
+    see_also=["inbox", "actuate"],
+))
+_add("audit", _c(
+    "agent activity audit",
+    "Merges serve audit rows and ledger rows; filter with --session to reconstruct one agent token's activity.",
+    [("By session", "plasma audit --session tok-0001 --last 100")],
+    safety=READ_ONLY,
+))
+_add("eval agent", _c(
+    "run agent scenario fixtures",
+    """Executes a JSON file of CLI scenarios in-process and asserts on exit code,
+substrings and dotted JSON paths. Lets prompts/agent policies be regression
+tested like code.""",
+    [("Run", "plasma eval agent --file scenarios.json --root .plasma")],
+    safety=READ_ONLY,
+    notes=["Schema: [{\"name\": ..., \"argv\": [...], \"expect\": {\"exit_code\": 0, \"contains\": [...], \"json\": {\"a.b\": 1}}}]"],
+))
+
 # END_OF_HELP_SOURCE

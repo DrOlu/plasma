@@ -296,6 +296,13 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
                          "detail": str(exc)[:160]})
 
     top = max((f["score"] for f in findings), default=0)
+    # Findings also land in the durable inbox so an agent loop can pull
+    # them with a cursor instead of re-scanning the store.
+    try:
+        from . import inbox as inbox_mod
+        inbox_mod.ingest(root, findings, source="watch")
+    except OSError:
+        pass
     return {"info": info, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "health": hv["status"], "findings": findings, "top_score": top,
             "verdict": ("clean" if top == 0 else

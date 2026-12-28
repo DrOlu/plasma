@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import (
     __version__,
+    agent_tokens,
     agentstate,
     health,
     intercept,
@@ -315,6 +316,44 @@ def _handler_simulate_policy(root, args, context):
     return result
 
 
+def _handler_inbox_pull(root, args, context):
+    from . import inbox
+    return inbox.pull(root, consumer=str(args.get("consumer") or "agent"),
+                      cursor=int(args.get("cursor") or 0),
+                      limit=int(args.get("limit") or 50),
+                      lease_seconds=int(args.get("lease") or 60))
+
+
+def _handler_inbox_ack(root, args, context):
+    from . import inbox
+    return inbox.ack(root, args.get("ids") or [],
+                     consumer=str(args.get("consumer") or "agent"))
+
+
+def _handler_explain(root, args, context):
+    from . import explain as explain_mod
+    return explain_mod.explain(root, str(args.get("finding_id") or ""),
+                               window_minutes=int(args.get("window") or 5),
+                               limit=int(args.get("limit") or 20))
+
+
+def _handler_job_submit(root, args, context):
+    from . import jobs
+    return jobs.submit(root, list(args.get("argv") or []),
+                       idempotency_key=args.get("idempotency_key"),
+                       timeout_seconds=args.get("timeout_seconds"))
+
+
+def _handler_job_status(root, args, context):
+    from . import jobs
+    return jobs.status(root, str(args.get("id") or ""))
+
+
+def _handler_capabilities(root, args, context):
+    from . import capabilities
+    return capabilities.manifest()
+
+
 HANDLERS = {
     "read_events": _handler_read_events,
     "list_findings": _handler_list_findings,
@@ -336,6 +375,12 @@ HANDLERS = {
     "get_case": _handler_case,
     "scan_memory": _handler_scan_memory,
     "simulate_policy": _handler_simulate_policy,
+    "inbox_pull": _handler_inbox_pull,
+    "inbox_ack": _handler_inbox_ack,
+    "explain_finding": _handler_explain,
+    "job_submit": _handler_job_submit,
+    "job_status": _handler_job_status,
+    "capabilities": _handler_capabilities,
 }
 
 
@@ -354,7 +399,8 @@ def _context(params: dict) -> dict:
     # Least privilege by default: a harness that does not declare scopes
     # gets read-only access, not the wildcard.
     scopes = env_scopes or ["events:read", "health:read", "policy:read",
-                            "approvals:read", "audit:read"]
+                            "approvals:read", "audit:read", "inbox:read",
+                            "job:read", "meta:read"]
     if trust_meta:
         tenant = meta.get("tenant") or tenant
         scopes = meta.get("scopes") or scopes
@@ -419,6 +465,25 @@ def handle(request: dict, root=None) -> dict | None:
         return {"jsonrpc": "2.0", "id": req_id,
                 "result": _text_result({"ok": False, "code": "INVALID_ARGS",
                                         "error": str(exc)}, error=True)}
+
+    agent_token = os.environ.get("PLASMA_AGENT_TOKEN", "").strip()
+    if agent_token:
+        verdict = agent_tokens.verify(root, agent_token, name=name)
+        if not verdict.get("ok"):
+            return {"jsonrpc": "2.0", "id": req_id,
+                    "result": _text_result({
+                        "ok": False, "code": verdict.get("code", "NOT_ALLOWED"),
+                        "error": verdict.get("error", "token refused")},
+                        error=True)}
+        charged = agent_tokens.consume(root, verdict["id"],
+                                       action=spec.risk != "read")
+        if not charged.get("ok"):
+            return {"jsonrpc": "2.0", "id": req_id,
+                    "result": _text_result({
+                        "ok": False, "code": charged.get("code", "BUDGET"),
+                        "error": charged.get("error", "budget exceeded")},
+                        error=True)}
+        context["session"] = verdict["id"]
 
     # Phase 2: the agent tool-call gateway sees the call before any handler
     # or policy mutation. A shadow rule is recorded but does not block.

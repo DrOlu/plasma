@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
 
-from . import __version__, agentstate
+from . import __version__, agent_tokens, agentstate, idempotency, inbox
 from . import help as helpmod
 from .lifecycle import SERVE_REQUEST, require
 from .openapi import SPEC
@@ -68,7 +68,8 @@ _SENSITIVE_FLAGS = ("--prompt", "--system", "--api-key")
 
 # The routes described by the OpenAPI document. Kept here so a test can
 # assert the spec and the server do not drift apart.
-API_ROUTES = ("/healthz", "/v1/version", "/v1/commands", "/v1/exec")
+API_ROUTES = ("/healthz", "/v1/version", "/v1/commands", "/v1/exec",
+              "/v1/events/stream")
 DOC_ROUTES = ("/openapi.json", "/docs")
 
 _DOCS_HTML = """<!doctype html>
@@ -159,6 +160,10 @@ LONG_RUNNING = (
 # Commands that change host or Plasma state. Refused when --read-only is set.
 # Prefix matching is on the command path (first non-flag tokens).
 MUTATING = (
+    "inbox",
+    "job submit",
+    "job cancel",
+    "token",
     "install",
     "bundle build",
     "manifest create",
@@ -719,9 +724,24 @@ class _Handler(BaseHTTPRequestHandler):
             supplied = self.headers.get("X-API-Key", "").strip()
         if not supplied:
             return False
+        self._agent = None
         # compare_digest on str rejects non-ASCII; compare bytes instead.
-        return hmac.compare_digest(supplied.encode("utf-8"),
-                                   self.cfg["api_key"].encode("utf-8"))
+        if hmac.compare_digest(supplied.encode("utf-8"),
+                               self.cfg["api_key"].encode("utf-8")):
+            return True
+        if supplied.startswith(agent_tokens.TOKEN_PREFIX) and self.cfg.get("root"):
+            verdict = agent_tokens.verify(self.cfg["root"], supplied)
+            if verdict.get("ok"):
+                self._agent = verdict
+                return True
+        return False
+
+    def _session(self) -> str | None:
+        explicit = self.headers.get("X-Plasma-Session", "").strip()
+        if explicit:
+            return explicit[:80]
+        agent = getattr(self, "_agent", None)
+        return agent["id"] if agent else None
 
     def _require_auth(self) -> bool:
         if self._authorized():
@@ -829,6 +849,9 @@ class _Handler(BaseHTTPRequestHandler):
                 "read_only": self.cfg["read_only"],
             })
             return
+        if path == "/v1/events/stream":
+            self._events_stream()
+            return
         if path == "/v1/commands":
             from .cli import build_parser
             rows = _command_tree(build_parser())
@@ -864,7 +887,10 @@ class _Handler(BaseHTTPRequestHandler):
                 argv = command + extra
             if not isinstance(argv, list):
                 raise ServeError(400, "argv", "argv must be a list of strings")
-            result = self._exec(argv)
+            key = (self.headers.get("Idempotency-Key")
+                   or self.headers.get("X-Request-Id")
+                   or payload.get("request_id"))
+            result = self._exec(argv, idempotency_key=key)
             self._send_json(200, result)
         except ServeError as exc:
             self._error(exc.status, exc.code, exc.message)
@@ -879,7 +905,51 @@ class _Handler(BaseHTTPRequestHandler):
 
     # -- execution --------------------------------------------------------
 
-    def _exec(self, argv: list[str]) -> dict:
+    def _events_stream(self) -> None:
+        """Server-sent events: new inbox findings as they arrive."""
+        from urllib.parse import parse_qs, urlparse
+
+        query = parse_qs(urlparse(self.path).query)
+        try:
+            seconds = max(1, min(300, int((query.get("seconds") or ["30"])[0])))
+        except ValueError:
+            seconds = 30
+        consumer = ((query.get("consumer") or ["sse"])[0] or "sse")[:64]
+        once = (query.get("once") or ["0"])[0].lower() in ("1", "true", "yes")
+        try:
+            cursor = int((query.get("cursor") or ["0"])[0])
+        except ValueError:
+            cursor = 0
+        root = self.cfg.get("root") or ".plasma"
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        deadline = time.time() + seconds
+        try:
+            while True:
+                listing = inbox.list_items(root, limit=500)
+                for item in sorted(listing.get("items") or [],
+                                   key=lambda r: int(r.get("seq") or 0)):
+                    seq = int(item.get("seq") or 0)
+                    if seq <= cursor:
+                        continue
+                    cursor = seq
+                    payload = json.dumps(item, default=str)
+                    self.wfile.write(
+                        f"event: finding\nid: {seq}\ndata: {payload}\n\n"
+                        .encode())
+                self.wfile.write(f": keepalive {consumer}\n\n".encode())
+                self.wfile.flush()
+                if once or time.time() >= deadline:
+                    break
+                time.sleep(0.25)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
+    def _exec(self, argv: list[str], idempotency_key: str | None = None) -> dict:
         state = "received"
 
         def move(target: str) -> None:
@@ -903,6 +973,32 @@ class _Handler(BaseHTTPRequestHandler):
             move("rejected")
             raise ServeError(403, "read_only",
                              f"{path!r} changes state and this server is read-only")
+        agent = getattr(self, "_agent", None)
+        if agent is not None:
+            record = agent.get("record") or {}
+            if not agent_tokens._allowed(record, path):
+                move("rejected")
+                raise ServeError(403, "not_allowed",
+                                 f"agent token is not allowed to call {path!r}")
+            if record.get("read_only") and mutating:
+                move("rejected")
+                raise ServeError(403, "read_only",
+                                 "agent token is read-only")
+            charged = agent_tokens.consume(
+                self.cfg["root"], agent["id"], action=mutating)
+            if not charged.get("ok"):
+                move("rejected")
+                raise ServeError(429, charged.get("code", "budget"),
+                                 charged.get("error", "token budget exceeded"))
+        # request-level idempotency for mutating calls
+        fp = None
+        if idempotency_key and mutating:
+            fp = idempotency.fingerprint({"command": path, "argv": argv})
+            cached = idempotency.lookup(self.cfg.get("root"), idempotency_key, fp)
+            if cached is not None:
+                move("running")
+                move("completed")
+                return cached
         # A mutation that cannot be audited must not run.
         if mutating and self.cfg["audit"] and not self._audit(
                 argv, path, None, 0.0, "started"):
@@ -913,6 +1009,9 @@ class _Handler(BaseHTTPRequestHandler):
         env = os.environ.copy()
         env.pop("PLASMA_SERVE_API_KEY", None)
         env["PLASMA_SERVE_CHILD"] = "1"
+        session = self._session()
+        if session:
+            env["PLASMA_SESSION_ID"] = session
         if self.cfg.get("root"):
             env["PLASMA_ROOT"] = str(self.cfg["root"])
         # The child's stdout is a pipe, not a console. Force UTF-8 so a
@@ -944,7 +1043,7 @@ class _Handler(BaseHTTPRequestHandler):
         result = _maybe_json(stdout)
         self._audit(argv, path, returncode, elapsed,
                     "ok" if returncode == 0 else "exit")
-        return {
+        payload = {
             "ok": returncode == 0,
             "exit_code": returncode,
             "command": path,
@@ -954,12 +1053,16 @@ class _Handler(BaseHTTPRequestHandler):
             "result": result,
             "truncated": child_cut or out_cut or err_cut,
             "duration_ms": elapsed,
+            "session": session,
         }
+        if fp and returncode == 0 and self.cfg.get("root"):
+            idempotency.store(self.cfg["root"], idempotency_key, fp, payload)
+        return payload
 
     def _audit(self, argv: list[str], path: str, exit_code: int | None,
-               duration_ms: float, outcome: str) -> None:
+               duration_ms: float, outcome: str) -> bool:
         if not self.cfg["audit"]:
-            return
+            return True
         ok = _audit(self.cfg["root"], {
             "ts": agentstate.now_iso(),
             "remote": self.client_address[0] if self.client_address else None,
@@ -970,10 +1073,13 @@ class _Handler(BaseHTTPRequestHandler):
             "duration_ms": duration_ms,
             "outcome": outcome,
             "read_only": self.cfg["read_only"],
+            "session": getattr(self, "_session", lambda: None)(),
+            "agent": (getattr(self, "_agent", None) or {}).get("id"),
         })
         if not ok and not self.cfg.get("quiet"):
             sys.stderr.write("plasma serve: audit write failed\n")
             sys.stderr.flush()
+        return ok
 
 
 def make_server(root=None, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,

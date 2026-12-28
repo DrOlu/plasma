@@ -672,6 +672,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../agent-loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agentic loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../neuralosd/" class="md-nav__link">
         
   
@@ -1709,6 +1737,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Plugins, ingest and export">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#agent-loop-surface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent loop surface
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2244,6 +2289,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Plugins, ingest and export">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#agent-loop-surface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent loop surface
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2681,6 +2743,17 @@ plasma export syslog --host HOST --port N --protocol udp|tcp
 </code></pre></div>
 <p><code>plasma help plugin</code>, <code>plasma help ingest</code> and <code>plasma help export</code> return the
 full agent-facing pages. See <a href="../plugin-api/">Plugins</a> for the ABI.</p>
+<h3 id="agent-loop-surface">Agent loop surface<a class="headerlink" href="#agent-loop-surface" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>plasma --json capabilities
+plasma inbox pull|list|ack|nack|stats
+plasma job submit|status|list|wait|cancel
+plasma token issue|list|revoke|inspect
+plasma explain &lt;finding_id&gt;
+plasma audit [--session ID]
+plasma eval agent --file scenarios.json
+</code></pre></div>
+<p>See <a href="../agent-loops/">Agentic loops</a> for the envelope, inbox, jobs, tokens,
+auto-approval and idempotency semantics.</p>
 <h2 id="endpoint-commands">Endpoint commands<a class="headerlink" href="#endpoint-commands" title="Permanent link">&para;</a></h2>
 <h3 id="install">install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma install [--dry-run] [--force] [--root PATH] [--skip-whids]

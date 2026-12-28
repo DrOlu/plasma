@@ -4,6 +4,14 @@ The canonical history lives in
 [CHANGELOG.md](https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md).
 Highlights by release:
 
+## 1.34.0 — 2026-12-28
+
+- **Agentic loops.** Standard JSON envelope + capabilities manifest; durable findings inbox (cursor/lease/ack/nack, SSE stream) fed by watch and estate sync; asynchronous jobs with idempotency keys; scoped agent tokens with allowlists and budgets enforced by serve and MCP, session-tagged audit (`plasma audit --session`); policy-driven auto-approval for reversible actions; request-id idempotent applies; digest-mode query pagination (`--fields --cursor --max-bytes`); `plasma explain <finding_id>`; `plasma eval agent` scenario harness.
+- **MCP tools.** `inbox_pull`, `inbox_ack`, `explain_finding`, `job_submit`, `job_status`, `capabilities`.
+- **Serve.** `/v1/events/stream` (SSE), token auth, idempotency, session in audit rows; fixed `_audit` returning None so mutating HTTP calls no longer fail with "cannot write the audit row".
+- **Help + docs + PDFs + site.** New `plasma help` entries for every new command; `docs/agent-loops.md`; website and both PDF guides updated.
+- 1123 tests collected; full suite, ruff and bandit (0 medium/high) pass.
+
 ## 1.33.0 — 2026-11-25
 
 - **Chains.** Host binding on every chain (cross-host stitching was FP class #1); domain-preserving identity binding; `exclude_parent` basename matching; `min_score` gate so WHIDS benign rows (0.2) cannot complete persistence; step 0 accepts 4732/4728/4756; persistence step 2 action-shaped with WMI/COM/task-scheduler run-key variants; brute-force floor 5 → 4 failures; every non-overlapping story reported (bounded 10/chain).

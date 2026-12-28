@@ -58,6 +58,21 @@ plasma export syslog --host HOST --port N --protocol udp|tcp
 `plasma help plugin`, `plasma help ingest` and `plasma help export` return the
 full agent-facing pages. See [Plugins](plugin-api.md) for the ABI.
 
+### Agent loop surface
+
+```text
+plasma --json capabilities
+plasma inbox pull|list|ack|nack|stats
+plasma job submit|status|list|wait|cancel
+plasma token issue|list|revoke|inspect
+plasma explain <finding_id>
+plasma audit [--session ID]
+plasma eval agent --file scenarios.json
+```
+
+See [Agentic loops](agent-loops.md) for the envelope, inbox, jobs, tokens,
+auto-approval and idempotency semantics.
+
 ## Endpoint commands
 
 ### install

@@ -139,6 +139,26 @@ SPEC: dict = {
                 },
             }
         },
+        "/v1/events/stream": {
+            "get": {
+                "tags": ["events"],
+                "summary": "Server-sent events for new inbox findings",
+                "description": (
+                    "Streams `event: finding` messages as new inbox rows "
+                    "arrive. Query params: cursor (last seen seq), consumer, "
+                    "seconds (1-300), once (1 for a single snapshot)."),
+                "parameters": [
+                    {"name": "cursor", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "consumer", "in": "query", "schema": {"type": "string"}},
+                    {"name": "seconds", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "once", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {
+                    "200": {"description": "text/event-stream"},
+                    "401": {"$ref": "#/components/responses/Unauthorized"},
+                },
+            }
+        },
     },
     "components": {
         "securitySchemes": {
