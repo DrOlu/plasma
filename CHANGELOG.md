@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34.1 — 2026-12-28
+
+- **Jobs fix (found on the live Windows estate).** `job submit` workers now run the plasma subcommand through the submitting executable/interpreter instead of trying to exec it directly; `job submit --wait` no longer crashes with `TypeError: 'bool' object is not callable`; the Windows liveness probe uses `OpenProcess`/`GetExitCodeProcess` instead of `os.kill(pid, 0)` (which terminates the process on Windows); fixed a race where a fast job's terminal state could be overwritten with `running`; `job wait` timeouts return a clean envelope.
+- **Tests.** 5 new tests (real detached child success/failure, wait timeout, liveness probe read-only, CLI remainder `--wait`). 1128 collected; full suite, ruff and bandit (0 medium/high) pass.
+
 ## 1.34.0 — 2026-12-28
 
 - **Agentic loops.** Standard JSON envelope + capabilities manifest; durable findings inbox (cursor/lease/ack/nack, SSE stream) fed by watch and estate sync; asynchronous jobs with idempotency keys; scoped agent tokens with allowlists and budgets enforced by serve and MCP, session-tagged audit (`plasma audit --session`); policy-driven auto-approval for reversible actions; request-id idempotent applies; digest-mode query pagination (`--fields --cursor --max-bytes`); `plasma explain <finding_id>`; `plasma eval agent` scenario harness.

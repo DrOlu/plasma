@@ -3657,8 +3657,12 @@ def cmd_job_list(args) -> int:
 
 def cmd_job_wait(args) -> int:
     res = jobs.wait(args.root, args.id, timeout=args.timeout)
-    _emit({"ok": res.get("state") == "succeeded", "job": res})
-    return 0 if res.get("state") == "succeeded" else 1
+    if "state" in res:
+        _emit({"ok": res.get("state") == "succeeded", "job": res})
+        return 0 if res.get("state") == "succeeded" else 1
+    _emit({"ok": False, "error": res.get("error"),
+           "code": res.get("code"), "job": res.get("job")})
+    return 1
 
 
 def cmd_job_cancel(args) -> int:

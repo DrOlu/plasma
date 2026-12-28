@@ -1,9 +1,11 @@
 """Asynchronous jobs for agentic loops.
 
 Long-running commands (fleet pull, estate sync, plugin runs, ...) can be
-submitted as jobs instead of blocking a tool call. Jobs are stored in
-``<root>/jobs/jobs.json``; a detached child process runs the command and
-writes its output to ``<root>/jobs/<id>.out`` / ``.err``.
+submitted as jobs instead of blocking a tool call. ``argv`` is a plasma CLI
+command (for example ``["estate", "sync", "--inventory", ...]``), run
+through the same plasma executable/interpreter that submitted the job.
+Jobs are stored in ``<root>/jobs/jobs.json``; a detached child process runs
+the command and writes its output to ``<root>/jobs/<id>.out`` / ``.err``.
 
 An optional ``idempotency_key`` makes a retried submission return the
 existing job instead of running again.
@@ -73,6 +75,29 @@ def _pid_alive(pid) -> bool:
         return False
     if pid <= 0:
         return False
+    if os.name == "nt":
+        # os.kill(pid, 0) on Windows calls TerminateProcess(pid, 0) — it
+        # would kill the job we are asking about. Query the exit code
+        # through the Win32 API instead.
+        try:
+            import ctypes
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not handle:
+                return False
+            try:
+                code = ctypes.c_ulong()
+                if not kernel32.GetExitCodeProcess(handle,
+                                                   ctypes.byref(code)):
+                    return False
+                return code.value == STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:  # noqa: BLE001 - never let a probe crash a job
+            return False
     try:
         os.kill(pid, 0)
     except OSError:
@@ -189,15 +214,21 @@ def submit(root, argv: list[str], idempotency_key: str | None = None,
     with flock.locked(_index(root)):
         data = _load(root)
         pipeline = data["jobs"].get(jid)
-        if pipeline is not None:
+        # A very fast job may already have finished in the worker; never
+        # overwrite a terminal state with "running".
+        if pipeline is not None and pipeline.get("state") not in TERMINAL:
             pipeline["pid"] = proc.pid
             pipeline["state"] = "running"
-            pipeline["started_at"] = _now()
+            pipeline["started_at"] = pipeline.get("started_at") or _now()
             _save(root, data)
     if wait:
-        job = wait(root, jid, timeout=timeout_seconds or 300)
-        return {"ok": job.get("state") == "succeeded", "deduplicated": False,
-                "job": job}
+        outcome = _wait_job(root, jid, timeout=timeout_seconds or 300)
+        if "state" in outcome:
+            return {"ok": outcome.get("state") == "succeeded",
+                    "deduplicated": False, "job": outcome}
+        return {"ok": False, "deduplicated": False,
+                "error": outcome.get("error"), "code": outcome.get("code"),
+                "job": _public(_load(root)["jobs"][jid], root)}
     with flock.locked(_index(root)):
         data = _load(root)
         return {"ok": True, "deduplicated": False,
@@ -223,7 +254,9 @@ def _run_child(root, jid: str) -> int:
     exit_code, stdout, stderr = 1, b"", b""
     error = None
     try:
-        proc = subprocess.run(argv, capture_output=True,
+        # Job argv is a plasma CLI command ("inbox stats ..."), so run it
+        # through the same interpreter/executable that owns this job.
+        proc = subprocess.run(_child_prefix() + argv, capture_output=True,
                               timeout=timeout if timeout else None,
                               check=False)
         exit_code, stdout, stderr = proc.returncode, proc.stdout, proc.stderr
@@ -255,7 +288,7 @@ def status(root, jid: str) -> dict:
     return {"ok": True, "job": _public(job, root)}
 
 
-def wait(root, jid: str, timeout: float = 300.0) -> dict:
+def _wait_job(root, jid: str, timeout: float = 300.0) -> dict:
     deadline = time.monotonic() + max(0.1, float(timeout))
     while True:
         res = status(root, jid)
@@ -268,6 +301,10 @@ def wait(root, jid: str, timeout: float = 300.0) -> dict:
                                            f"{timeout}s", "code": "TIMEOUT",
                     "job": res["job"]}
         time.sleep(0.05)
+
+
+def wait(root, jid: str, timeout: float = 300.0) -> dict:
+    return _wait_job(root, jid, timeout=timeout)
 
 
 def cancel(root, jid: str) -> dict:

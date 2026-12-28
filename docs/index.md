@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.34.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.34.1</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.34.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.34.1</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1123 tests</span>
+<span class="raft-badge">1128 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -178,6 +178,14 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 1.34.1
+
+- **Detached jobs actually run on Windows and POSIX.** `plasma job submit` now executes its plasma subcommand through the same executable/interpreter that submitted it (previously the worker tried to exec `inbox`/`estate` directly and every job failed with "The system cannot find the file specified").
+- **`job submit --wait` works.** The `wait` flag no longer shadows the wait helper (previously `TypeError: 'bool' object is not callable`).
+- **Windows job liveness probe no longer kills the job.** `os.kill(pid, 0)` on Windows calls `TerminateProcess`, so `job status`/`job wait` could terminate a running job; the probe now uses `OpenProcess` + `GetExitCodeProcess`.
+- **Fast-job race fixed.** The parent no longer overwrites a terminal state with `running` if the worker finished before the pid was recorded.
+- **`job wait` timeout envelope** is returned cleanly instead of a nested error object. 1128 tests.
 
 ## What's new in 1.34.0
 

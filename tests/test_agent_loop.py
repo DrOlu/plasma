@@ -4,7 +4,10 @@ explain, auto-approval, idempotency, digest query, eval harness, SSE & MCP."""
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import threading
+import time
 import urllib.request
 
 import pytest
@@ -152,6 +155,62 @@ def test_jobs_cancel_terminal_is_noop(tmp_path):
     res = jobs.submit(tmp_path, ["x"], runner=lambda a: (0, "ok", ""))
     out = jobs.cancel(tmp_path, res["job"]["id"])
     assert out["ok"] is True and out["cancelled"] is False
+
+
+def test_jobs_detached_real_child_runs_plasma_command(tmp_path):
+    # No runner: a real detached worker must execute the plasma subcommand.
+    res = jobs.submit(tmp_path, ["inbox", "stats", "--root", str(tmp_path)],
+                      wait=True, timeout_seconds=120)
+    assert res["ok"] is True
+    assert res["job"]["state"] == "succeeded"
+    assert res["job"]["exit_code"] == 0
+    assert '"ok": true' in (res["job"].get("stdout_preview") or "")
+    assert (tmp_path / "jobs" / f"{res['job']['id']}.out").exists()
+    again = jobs.status(tmp_path, res["job"]["id"])
+    assert again["ok"] is True and again["job"]["state"] == "succeeded"
+
+
+def test_jobs_detached_real_child_failure_is_recorded(tmp_path):
+    res = jobs.submit(tmp_path, ["no-such-subcommand-xyz"], wait=True,
+                      timeout_seconds=120)
+    assert res["ok"] is False
+    assert res["job"]["state"] == "failed"
+    assert res["job"]["exit_code"] not in (0, None)
+
+
+def test_jobs_submit_wait_timeout(monkeypatch, tmp_path):
+    class _FakeProc:
+        pid = 0
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", lambda *a, **k: _FakeProc())
+    monkeypatch.setattr(jobs, "_wait_job", lambda root, jid, timeout=300: {
+        "ok": False, "error": "still running", "code": "TIMEOUT",
+        "job": {"id": jid, "state": "running"}})
+    res = jobs.submit(tmp_path, ["inbox", "stats"], wait=True)
+    assert res["ok"] is False and res["code"] == "TIMEOUT"
+    assert res["job"]["id"] == "job-0001"
+
+
+def test_jobs_pid_probe_is_read_only():
+    # os.kill(pid, 0) on Windows terminates the process; the probe must not.
+    proc = subprocess.Popen([sys.executable, "-c",
+                             "import time; time.sleep(30)"])
+    try:
+        time.sleep(0.1)
+        assert jobs._pid_alive(proc.pid) is True
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)
+    assert jobs._pid_alive(proc.pid) is False
+
+
+def test_cli_job_submit_remainder_wait(tmp_path, capsys):
+    rc = cli.main(["job", "submit", "--root", str(tmp_path), "--wait", "--",
+                   "inbox", "stats", "--root", str(tmp_path)])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert out["ok"] is True and out["job"]["state"] == "succeeded"
 
 
 # ---------------------------------------------------------------------------

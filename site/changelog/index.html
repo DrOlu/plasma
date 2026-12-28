@@ -1783,6 +1783,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1341-2026-12-28" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.34.1 — 2026-12-28
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1340-2026-12-28" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3035,6 +3046,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1341-2026-12-28" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.34.1 — 2026-12-28
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1340-2026-12-28" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4268,6 +4290,11 @@
 <p>The canonical history lives in
 <a href="https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md">CHANGELOG.md</a>.
 Highlights by release:</p>
+<h2 id="1341-2026-12-28">1.34.1 — 2026-12-28<a class="headerlink" href="#1341-2026-12-28" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Jobs fix (found on the live Windows estate).</strong> <code>job submit</code> workers now run the plasma subcommand through the submitting executable/interpreter instead of trying to exec it directly; <code>job submit --wait</code> no longer crashes with <code>TypeError: 'bool' object is not callable</code>; the Windows liveness probe uses <code>OpenProcess</code>/<code>GetExitCodeProcess</code> instead of <code>os.kill(pid, 0)</code> (which terminates the process on Windows); fixed a race where a fast job's terminal state could be overwritten with <code>running</code>; <code>job wait</code> timeouts return a clean envelope.</li>
+<li><strong>Tests.</strong> 5 new tests (real detached child success/failure, wait timeout, liveness probe read-only, CLI remainder <code>--wait</code>). 1128 collected; full suite, ruff and bandit (0 medium/high) pass.</li>
+</ul>
 <h2 id="1340-2026-12-28">1.34.0 — 2026-12-28<a class="headerlink" href="#1340-2026-12-28" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Agentic loops.</strong> Standard JSON envelope + capabilities manifest; durable findings inbox (cursor/lease/ack/nack, SSE stream) fed by watch and estate sync; asynchronous jobs with idempotency keys; scoped agent tokens with allowlists and budgets enforced by serve and MCP, session-tagged audit (<code>plasma audit --session</code>); policy-driven auto-approval for reversible actions; request-id idempotent applies; digest-mode query pagination (<code>--fields --cursor --max-bytes</code>); <code>plasma explain &lt;finding_id&gt;</code>; <code>plasma eval agent</code> scenario harness.</li>
