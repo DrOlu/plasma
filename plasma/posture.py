@@ -73,6 +73,23 @@ def assess(root, host_posture=None, skip_host: bool = False,
                     "nothing recent to scan")
         recommendations.append("plasma watch once   # confirm sensors are "
                                "feeding the store")
+    from . import watch as watch_mod
+    heartbeat = watch_mod.verify_heartbeat(
+        root, max_age_minutes=max(1.0, float(max_store_age_hours)) * 60)
+    controls.append({
+        "control": "watch_heartbeat",
+        "state": ("fresh" if heartbeat.get("ok") else
+                  "tampered" if heartbeat.get("exists")
+                  and not heartbeat.get("chain_ok") else
+                  "stale" if heartbeat.get("exists") else "missing"),
+        "detail": (f"seq={heartbeat.get('seq')} "
+                   f"age={heartbeat.get('age_minutes')} min"),
+    })
+    if not heartbeat.get("ok"):
+        gaps.append("watch heartbeat is missing, stale or broken — the "
+                    "watcher may not be running")
+        recommendations.append("plasma watch once   # refresh the sweep "
+                               "heartbeat")
     controls.append({
         "control": "swarm_detectors",
         "state": "ready",
@@ -229,8 +246,24 @@ def assess(root, host_posture=None, skip_host: bool = False,
             gaps.append(f"host enforcement posture unavailable: "
                         f"{detail[:120]}")
 
+    try:
+        from .watch import _configured_canary_spns
+        spns = _configured_canary_spns(root)
+    except (OSError, ValueError):
+        spns = []
+    controls.append({
+        "control": "canary_spns",
+        "state": "configured" if spns else "none",
+        "detail": f"{len(spns)} canary SPN(s)",
+    })
+    if not spns:
+        gaps.append("no canary SPNs configured")
+        recommendations.append(
+            'add "canary": {"spns": ["MSSQLSvc/svc-sql.corp.local:1433"]} '
+            "to config.json   # Kerberoasting honeytoken")
+
     layers = {
-        "detect": fresh,
+        "detect": bool(fresh and heartbeat.get("ok")),
         "deceive": bool(canaries > 0 and tokens > 0),
         "contain": bool(armed and not engaged and auto_findings),
         "treat": treat_ready,

@@ -1811,6 +1811,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1360-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.36.0 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1351-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3096,6 +3107,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1360-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.36.0 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1351-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4362,6 +4384,16 @@
 <p>The canonical history lives in
 <a href="https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md">CHANGELOG.md</a>.
 Highlights by release:</p>
+<h2 id="1360-2026-12-30">1.36.0 — 2026-12-30<a class="headerlink" href="#1360-2026-12-30" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Edge.</strong> <code>plasma edge follow</code> incremental byte-offset streaming into a bounded rolling window with a HyperLogLog distinct-source sketch (<code>plasma/sketch.py</code>); <code>edge_army_signature</code>, <code>edge_swarm_single_shot</code>, <code>edge_swarm_subnet</code>; trusted-proxy X-Forwarded-For resolution (<code>edge.trusted_proxies</code>, <code>--trusted-proxy</code>); <code>plasma edge blocklist list|add|remove|export|expire</code> with TTL, allowlist and /8 guards and cidr/nginx/iis/json exports.</li>
+<li><strong>Containment.</strong> Automatic actions carry an <code>auto_undo_minutes</code> lease; <code>enforce expire [--apply]</code> + <code>enforce renew</code>; <code>max_per_type_per_hour</code> caps; blocklist allowlist guard; Ed25519-signed indicators (<code>swarm indicators --sign-key/--verify-key</code>, <code>estate sync --sign-key</code>) and <code>enforce run --indicators [--indicators-key]</code>.</li>
+<li><strong>Identity.</strong> <code>failure_decay</code> (24h lookback, 6h half-life) → <code>estate_spray_swarm_slow</code>; <code>successes</code> by source → <code>estate_spray_success</code>; adaptive breadth threshold (sqrt scaling from 36 hosts); canary SPN honeytoken (<code>canary.spns</code> → <code>canary_spn_ticketed</code>).</li>
+<li><strong>Host.</strong> <code>swarm_spawn_rate</code>, <code>swarm_recon</code>, <code>swarm_lolbin_breadth</code>, <code>swarm_beacon</code>, <code>swarm_identity_burst</code>.</li>
+<li><strong>Resilience/perf.</strong> Inbox low-score coalescing (<code>occurrences</code>) and priority eviction; sweep cap 60 priority-first + <code>sweep_truncated</code>; hash-chained <code>watch-heartbeat.json</code> + <code>plasma watch heartbeat</code> + posture gap; one tail read per sweep for chain/swarm/edge; incremental <code>watch-swarm-window.json</code>; HyperLogLog sketches.</li>
+<li><strong>Eval/CLI/docs.</strong> <code>plasma eval swarm</code> 17 scenarios (7 new); new CLI commands/options and help entries; docs/swarm-defense.md, cli.md, index, website, PDF addenda.</li>
+<li><strong>Tests.</strong> 40 new tests in <code>tests/test_army.py</code>; 1223 collected; full suite, ruff and bandit (0 medium/high) pass.</li>
+</ul>
 <h2 id="1351-2026-12-30">1.35.1 — 2026-12-30<a class="headerlink" href="#1351-2026-12-30" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Live-estate calibration (found validating 1.35.0 on WS1/WS2).</strong> <code>swarm_churn</code> excludes Windows service/COM containers (<code>svchost.exe</code>, <code>dllhost.exe</code>, <code>wmiprvse.exe</code>) and <code>swarm_branching</code> excludes service/explorer parents (<code>BENIGN_SERVICE_PARENTS</code> + <code>explorer.exe</code>, <code>taskhostw.exe</code>, <code>lsass.exe</code>, <code>csrss.exe</code>, <code>smss.exe</code>, <code>wininit.exe</code>, <code>winlogon.exe</code>, <code>runtimebroker.exe</code>) — a freshly booted host scanned clean instead of flagging svchost/service-host activity.</li>

@@ -14,11 +14,12 @@ from __future__ import annotations
 import json
 import tempfile
 import threading
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import canary_tokens, edge, enforce, estate, swarm
+from . import blocklist, canary_tokens, edge, enforce, estate, inbox, swarm
 
 
 def _ts(base: datetime, seconds: int) -> str:
@@ -299,6 +300,225 @@ def _scenario_containment_proposals():
              "stays gated"))
 
 
+
+def _scenario_host_agent_toolkit():
+    base = _base()
+    rows = []
+    verbs = [("whoami.exe", "whoami /all"), ("ipconfig.exe", "ipconfig /all"),
+             ("nltest.exe", "nltest /dclist:corp"),
+             ("systeminfo.exe", "systeminfo"),
+             ("net.exe", "net user /domain")]
+    for index, (image, cmd) in enumerate(verbs):
+        rows.append(_row(base, 300 + index * 5, process=image,
+                         parent="cmd.exe", pid=7000 + index, cmdline=cmd))
+    lols = ["certutil.exe", "bitsadmin.exe", "mshta.exe", "regsvr32.exe",
+            "wmic.exe", "schtasks.exe"]
+    for index, image in enumerate(lols):
+        rows.append(_row(base, 400 + index * 5, process=image,
+                         parent="cmd.exe", pid=7100 + index,
+                         cmdline=f"{image} /?"))
+    for index in range(22):
+        rows.append(_row(base, 500 + index * 2, process="powershell.exe",
+                         parent="cmd.exe", ppid=9000, pid=7200 + index,
+                         cmdline="powershell -Command echo"))
+    for index in range(7):
+        rows.append(_row(base, 900 + index * 60 + (index % 2),
+                         kind="network", process="agent.exe",
+                         parent="cmd.exe", dest_ip="203.0.113.7",
+                         dest_port=443, cmdline=""))
+    for index in range(3):
+        rows.append(_row(base, 1100 + index, kind="auth", event_id=4720,
+                         process=None, user=f"CORP\\new{index}"))
+    findings = swarm.scan_rows(rows)
+    types = {f["type"] for f in findings}
+    expected = {"swarm_recon", "swarm_lolbin_breadth", "swarm_spawn_rate",
+                "swarm_beacon", "swarm_identity_burst"}
+    return (expected <= types, sorted(expected), sorted(types),
+            ("recon + LOLBin breadth + spawn rate + beacon + identity "
+             "burst from one synthetic agent toolkit"))
+
+
+def _scenario_army_wave_edge():
+    base = _base()
+    rows = []
+    paths = ["/", "/login", "/dashboard"]
+    for index in range(30):
+        src = f"192.0.2.{index + 1}"
+        for order, path in enumerate(paths):
+            rows.append({"ts": _ts(base, 100 + index * 2 + order),
+                         "host": "edge1", "kind": "http", "src_ip": src,
+                         "method": "POST" if path == "/login" else "GET",
+                         "path": path,
+                         "status": 401 if path == "/login" else 200})
+    findings = edge.probe_findings(rows)
+    types = {f["type"] for f in findings}
+    expected = {"edge_army_signature", "edge_swarm_single_shot",
+                "edge_swarm_subnet"}
+    return (expected <= types, sorted(expected), sorted(types),
+            ("30 single-shot sources sharing a 3-path sequence in one /24"))
+
+
+def _scenario_slow_spray():
+    now = datetime.now(timezone.utc)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "slow.jsonl"
+        rows = []
+        for index in range(6):
+            rows.append({"ts": (now - timedelta(minutes=30 + index * 30))
+                         .isoformat().replace("+00:00", "Z"),
+                         "host": "EW", "kind": "auth", "event_id": 4625,
+                         "user": f"CORP\\slow{index}",
+                         "dest_ip": "203.0.113.77"})
+        rows.append({"ts": (now - timedelta(minutes=20)).isoformat().replace(
+            "+00:00", "Z"), "host": "EW", "kind": "auth", "event_id": 4624,
+            "user": "CORP\\slow0", "dest_ip": "203.0.113.77"})
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        ledger = estate.build(path, host="EW", window_minutes=60)
+        report = estate.findings(ledger)
+        types = {f["type"] for f in report["findings"]}
+        expected = {"estate_spray_swarm_slow", "estate_spray_success"}
+        return (expected <= types, sorted(expected), sorted(types),
+                ("six failures spread over 3h vanish from the 60-min window "
+                 "but survive the 24h decayed sketch; then a success from the "
+                 "same source"))
+
+
+def _scenario_xff_and_blocklist():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "config.json").write_text(json.dumps({
+            "edge": {"trusted_proxies": ["10.0.0.0/8"]},
+            "blocklist": {"allowlist": ["198.51.100.0/24"]}}))
+        log = root / "access.log"
+        lines = [
+            json.dumps({"ts": "2026-12-30T10:00:00Z",
+                        "remote_addr": "10.0.0.5",
+                        "x_forwarded_for": "203.0.113.44, 10.0.0.5",
+                        "method": "GET", "path": "/admin", "status": 404}),
+            json.dumps({"ts": "2026-12-30T10:00:01Z",
+                        "remote_addr": "198.51.100.9",
+                        "x_forwarded_for": "203.0.113.45",
+                        "method": "GET", "path": "/x", "status": 404}),
+        ]
+        log.write_text("\n".join(lines) + "\n")
+        store = root / "events.jsonl"
+        result = edge.ingest_log(log, store, host="edge1", root=root)
+        rows = [json.loads(line) for line in store.read_text().splitlines()]
+        trusted_ok = (rows[0]["src_ip"] == "203.0.113.44"
+                      and rows[0]["peer_ip"] == "10.0.0.5")
+        untrusted_ok = rows[1]["src_ip"] == "198.51.100.9"
+        blocked = blocklist.add(root, "198.51.100.9", "test")
+        allowed_add = blocklist.add(root, "203.0.113.44", "edge login", 9,
+                                    ttl_minutes=30)
+        exported = blocklist.export(root, "nginx")["content"]
+        ok = (trusted_ok and untrusted_ok and result["written"] == 2
+              and blocked.get("code") == "ALLOWLISTED"
+              and allowed_add.get("ok") is True
+              and "deny 203.0.113.44;" in exported)
+        return (ok, "XFF via trusted proxy; allowlist refuses; nginx export",
+                (f"trusted={trusted_ok} untrusted={untrusted_ok} "
+                 f"blocked={blocked.get('code')} add={allowed_add.get('ok')}"),
+                "edge X-Forwarded-For handling and expiring blocklist")
+
+
+def _scenario_auto_undo_lease():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        now = time.time()
+        rows = [
+            {"id": 1, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                          time.gmtime(now - 7200)),
+             "action": "block_ip", "target": "203.0.113.77",
+             "status": "applied", "auto": True, "lease_until": now - 600,
+             "mode": "auto"},
+            {"id": 2, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                          time.gmtime(now - 7200)),
+             "action": "block_ip", "target": "203.0.113.78",
+             "status": "applied", "auto": True, "lease_until": now + 600,
+             "mode": "auto"},
+        ]
+        (root / "enforce-journal.jsonl").write_text(
+            "".join(json.dumps(row) + "\n" for row in rows))
+        dry = enforce.expire(root, apply=False)
+        calls = []
+
+        def fake_undo(root_, entry_id, apply=False, plan=None, timeout=60):
+            calls.append((entry_id, bool(apply)))
+            if not apply:
+                return {"id": 900 + entry_id}
+            return {"ok": True, "id": 900 + entry_id}
+
+        applied = enforce.expire(root, apply=True, undo_fn=fake_undo)
+        ok = (dry["expired"] == 1 and [r["id"] for r in dry["results"]] == [1]
+              and applied["applied"] == 1
+              and calls == [(1, False), (1, True)])
+        return (ok, "1 expired lease undone, 1 active kept",
+                (f"dry_expired={dry['expired']} applied={applied['applied']} "
+                 f"calls={calls}"),
+                "automatic actions expire unless renewed")
+
+
+def _scenario_flood_priority():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        noise = [{"type": "noise", "score": 5, "key": "n1",
+                  "detail": f"noise {index}"} for index in range(5)]
+        first = inbox.ingest(root, noise)
+        canary = inbox.ingest(root, [{"type": "canary_tripped", "score": 10,
+                                      "detail": "canary hit"}])
+        second = inbox.ingest(root, [{"type": "noise", "score": 5, "key": "n1",
+                                      "detail": "noise later"}])
+        items = inbox.list_items(root)["items"]
+        noise_rows = [r for r in items
+                      if r["finding"].get("type") == "noise"]
+        canary_rows = [r for r in items
+                       if r["finding"].get("type") == "canary_tripped"]
+        ok = (first["ingested"] == 1 and first["coalesced"] == 4
+              and canary.get("ingested") == 1
+              and second["coalesced"] == 1
+              and noise_rows[0].get("occurrences") == 6
+              and len(canary_rows) == 1
+              and canary_rows[0].get("priority") is True
+              and noise_rows[0].get("priority") is False)
+        return (ok, "1 noise row with 6 occurrences; canary kept priority",
+                (f"ingested={first['ingested']} coalesced={first['coalesced']}"
+                 f"+{second['coalesced']} occ="
+                 f"{noise_rows[0].get('occurrences')} canary="
+                 f"{len(canary_rows)}"),
+                "flood coalescing and priority reservation in the inbox")
+
+
+def _scenario_signed_indicators():
+    from . import plugin_api
+    with tempfile.TemporaryDirectory() as tmp:
+        keys = plugin_api.keygen(tmp)
+        doc = {"sources": [{"value": "203.0.113.50",
+                            "reason": "estate_spray_swarm", "score": 9}],
+               "users": [{"value": "alice", "score": 9}],
+               "hashes": [], "hosts": []}
+        signed = swarm.sign_indicators(doc, keys["private_key"])
+        good = swarm.verify_indicators(signed, keys["public_key"])
+        tampered = dict(signed)
+        tampered["sources"] = [{"value": "198.51.100.1"}]
+        bad = swarm.verify_indicators(tampered, keys["public_key"])
+        findings = enforce.indicator_findings(signed)
+        policy = enforce.load_policy("__missing__")
+        proposed = enforce.proposals(findings, policy)
+        by_type = {item["type"]: item for item in proposed}
+        ok = (good.get("ok") is True and bad.get("ok") is False
+              and len(findings) == 2
+              and by_type.get("indicator_source", {}).get("action")
+              == "block_ip"
+              and by_type.get("indicator_source", {}).get("mode")
+              == "pending_approval"
+              and by_type.get("indicator_user", {}).get("action")
+              == "disable_user")
+        return (ok, "signed bundle verifies; tamper fails; proposals map",
+                (f"good={good.get('ok')} bad={bad.get('ok')} "
+                 f"proposals={sorted(by_type)}"),
+                "Ed25519-signed indicators become policy-evaluable findings")
+
+
 SCENARIOS = [
     ("clean_host_store", _scenario_clean_host),
     ("agent_churn", _scenario_agent_churn),
@@ -310,6 +530,13 @@ SCENARIOS = [
     ("edge_ingest_roundtrip", _scenario_edge_ingest_roundtrip),
     ("credential_canary", _scenario_credential_canary),
     ("containment_proposals", _scenario_containment_proposals),
+    ("host_agent_toolkit", _scenario_host_agent_toolkit),
+    ("army_wave_edge", _scenario_army_wave_edge),
+    ("slow_spray", _scenario_slow_spray),
+    ("xff_and_blocklist", _scenario_xff_and_blocklist),
+    ("auto_undo_lease", _scenario_auto_undo_lease),
+    ("flood_priority", _scenario_flood_priority),
+    ("signed_indicators", _scenario_signed_indicators),
 ]
 
 

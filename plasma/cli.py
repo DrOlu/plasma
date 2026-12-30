@@ -28,6 +28,7 @@ from . import (
     assurance,
     autoapprove,
     autoupdate,
+    blocklist,
     canary,
     canary_pipe,
     canary_shield,
@@ -2400,7 +2401,8 @@ def cmd_estate_sync(args) -> int:
             workers=args.workers, threshold=args.threshold,
             max_age_minutes=args.max_age, role=args.role,
             loop=args.loop, interval=args.interval, baseline=args.baseline,
-            max_identity_age_minutes=args.max_identity_age)
+            max_identity_age_minutes=args.max_identity_age,
+            sign_key=getattr(args, "sign_key", None))
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         _emit({"ok": False, "error": str(exc)[:500]})
         return 1
@@ -3205,6 +3207,29 @@ def cmd_enforce_run(args) -> int:
         if not isinstance(findings, list):
             print(json.dumps({"error": "findings file must contain a list"}, indent=2))
             return 2
+    indicator_source = getattr(args, "indicators", None)
+    if indicator_source:
+        try:
+            doc = json.loads(Path(indicator_source).read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(json.dumps({"error": f"cannot read indicators: {exc}"}))
+            return 2
+        if not isinstance(doc, dict):
+            print(json.dumps({"error": "indicators file must be an object"}))
+            return 2
+        if doc.get("signature"):
+            if not getattr(args, "indicators_key", None):
+                print(json.dumps({
+                    "error": "signed indicators need --indicators-key <public.pem>"}))
+                return 2
+            verdict = swarm.verify_indicators(doc, args.indicators_key)
+            if not verdict.get("ok"):
+                print(json.dumps({
+                    "error": f"indicators signature invalid: {verdict.get('error')}"}))
+                return 2
+        indicator_items = enforce.indicator_findings(doc)
+        findings = (list(findings) if isinstance(findings, list) else []) + \
+            indicator_items
     result = enforce.run(args.root, findings=findings,
                          apply=True if args.apply else
                          (False if args.dry_run else None))
@@ -3764,15 +3789,30 @@ def cmd_swarm_indicators(args) -> int:
         _emit({"ok": False, "error": str(exc)[:300]})
         return 1
     if isinstance(data, dict):
-        findings = data.get("findings") or []
+        raw = data.get("findings")
+        findings = raw if isinstance(raw, list) else []
     elif isinstance(data, list):
         findings = data
     else:
         findings = []
     result = {"ok": True, "findings": len(findings)}
     result.update(swarm.indicators(findings))
+    verify_key = getattr(args, "verify_key", None)
+    if verify_key:
+        verdict = swarm.verify_indicators(
+            data if isinstance(data, dict) else {}, verify_key)
+        result["verified"] = verdict
+        if not verdict.get("ok"):
+            result["ok"] = False
+    sign_key = getattr(args, "sign_key", None)
+    if sign_key:
+        try:
+            result = swarm.sign_indicators(result, sign_key)
+        except (OSError, ValueError, TypeError) as exc:
+            _emit({"ok": False, "error": str(exc)[:300]})
+            return 1
     _emit(result)
-    return 0
+    return 0 if result.get("ok", True) else 1
 
 
 def cmd_edge_ingest(args) -> int:
@@ -3781,7 +3821,9 @@ def cmd_edge_ingest(args) -> int:
         return 1
     try:
         res = edge.ingest_log(args.log, args.events, host=args.host,
-                              max_lines=args.max_lines, fmt=args.fmt)
+                              max_lines=args.max_lines, fmt=args.fmt,
+                              trusted_proxy_list=getattr(args, "trusted_proxy", None),
+                              root=getattr(args, "root", None))
     except (OSError, ValueError) as exc:
         _emit({"ok": False, "error": str(exc)[:300]})
         return 1
@@ -3807,6 +3849,66 @@ def cmd_posture(args) -> int:
     res = posture.assess(args.root, skip_host=args.offline)
     _emit(res)
     return 0
+
+
+def cmd_edge_follow(args) -> int:
+    res = edge.follow(args.root, args.log, host=args.host, fmt=args.fmt,
+                      window_minutes=args.window,
+                      trusted_proxy_list=args.trusted_proxy or None,
+                      loop=args.loop, interval=args.interval,
+                      ingest=not args.no_ingest)
+    if not args.loop:
+        _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_edge_blocklist_list(args) -> int:
+    _emit(blocklist.list_entries(args.root, include_expired=args.all))
+    return 0
+
+
+def cmd_edge_blocklist_add(args) -> int:
+    res = blocklist.add(args.root, args.value, reason=args.reason,
+                        score=args.score, ttl_minutes=args.ttl,
+                        source=args.source)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_edge_blocklist_remove(args) -> int:
+    _emit(blocklist.remove(args.root, args.value))
+    return 0
+
+
+def cmd_edge_blocklist_export(args) -> int:
+    res = blocklist.export(args.root, fmt=args.format)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_edge_blocklist_expire(args) -> int:
+    _emit(blocklist.expire(args.root))
+    return 0
+
+
+def cmd_enforce_expire(args) -> int:
+    _emit(enforce.expire(args.root, apply=args.apply))
+    return 0
+
+
+def cmd_enforce_renew(args) -> int:
+    res = enforce.renew(args.root, args.id, minutes=args.minutes)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_watch_heartbeat(args) -> int:
+    if args.write:
+        _emit({"ok": True, "heartbeat": watch.write_heartbeat(args.root)})
+        return 0
+    res = watch.verify_heartbeat(args.root, max_age_minutes=args.max_age)
+    _emit(res)
+    return 0 if res.get("ok") else 1
 
 
 def _audit_log_path(root) -> Path:
@@ -4554,6 +4656,8 @@ def build_parser() -> argparse.ArgumentParser:
                        default=estate.DEFAULT_MAX_IDENTITY_AGE_MINUTES)
     estsy.add_argument("--loop", action="store_true")
     estsy.add_argument("--interval", type=int, default=300)
+    estsy.add_argument("--sign-key", dest="sign_key", default=None,
+                       help="Ed25519 private key PEM: sign indicators.json")
     estsy.set_defaults(func=cmd_estate_sync)
 
 
@@ -4579,6 +4683,10 @@ def build_parser() -> argparse.ArgumentParser:
         "indicators",
         help="extract containment indicators from a findings JSON file")
     swin.add_argument("--findings", required=True)
+    swin.add_argument("--sign-key", dest="sign_key", default=None,
+                      help="Ed25519 private key PEM: sign the indicators output")
+    swin.add_argument("--verify-key", dest="verify_key", default=None,
+                      help="Ed25519 public key PEM: verify the input's signature")
     swin.set_defaults(func=cmd_swarm_indicators)
 
     ed = sub.add_parser(
@@ -4595,6 +4703,11 @@ def build_parser() -> argparse.ArgumentParser:
                               "nginx", "json"])
     edi.add_argument("--max-lines", dest="max_lines", type=int,
                      default=edge.DEFAULT_MAX_LINES)
+    edi.add_argument("--root", default=None,
+                     help="Plasma root for config (trusted_proxies)")
+    edi.add_argument("--trusted-proxy", dest="trusted_proxy",
+                     action="append", default=[],
+                     help="trusted proxy IP/CIDR for X-Forwarded-For (repeatable)")
     edi.set_defaults(func=cmd_edge_ingest)
     edsc = eds.add_parser(
         "scan",
@@ -4604,6 +4717,50 @@ def build_parser() -> argparse.ArgumentParser:
                       default=edge.DEFAULT_WINDOW_MINUTES)
     edsc.add_argument("--max-rows", dest="max_rows", type=int, default=5000)
     edsc.set_defaults(func=cmd_edge_scan)
+    edf = eds.add_parser(
+        "follow", help="stream new log bytes into a rolling window and scan")
+    edf.add_argument("log")
+    edf.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    edf.add_argument("--host", default=None)
+    edf.add_argument("--fmt", default="auto",
+                     choices=["auto", "combined", "common", "apache",
+                              "nginx", "json"])
+    edf.add_argument("--window", type=int, default=edge.DEFAULT_WINDOW_MINUTES)
+    edf.add_argument("--trusted-proxy", dest="trusted_proxy",
+                     action="append", default=[])
+    edf.add_argument("--loop", action="store_true")
+    edf.add_argument("--interval", type=int, default=60)
+    edf.add_argument("--no-ingest", action="store_true",
+                     help="do not feed findings into the inbox")
+    edf.set_defaults(func=cmd_edge_follow)
+    edb = eds.add_parser(
+        "blocklist", help="expiring blocklist for edge sources: list/add/remove/export")
+    edbs = edb.add_subparsers(dest="blocklist_action", required=True)
+    _bl_root = "C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma"
+    edbl = edbs.add_parser("list", help="list unexpired blocklist entries")
+    edbl.add_argument("--root", default=_bl_root)
+    edbl.add_argument("--all", action="store_true", help="include expired entries")
+    edbl.set_defaults(func=cmd_edge_blocklist_list)
+    edba = edbs.add_parser("add", help="add or refresh one IP/CIDR entry")
+    edba.add_argument("value")
+    edba.add_argument("--root", default=_bl_root)
+    edba.add_argument("--reason", default="")
+    edba.add_argument("--score", type=int, default=0)
+    edba.add_argument("--ttl", type=int, default=None, help="minutes")
+    edba.add_argument("--source", default="")
+    edba.set_defaults(func=cmd_edge_blocklist_add)
+    edbr = edbs.add_parser("remove", help="remove one entry")
+    edbr.add_argument("value")
+    edbr.add_argument("--root", default=_bl_root)
+    edbr.set_defaults(func=cmd_edge_blocklist_remove)
+    edbe = edbs.add_parser("export", help="render the list for an edge device")
+    edbe.add_argument("--root", default=_bl_root)
+    edbe.add_argument("--format", dest="format", default="cidr",
+                      choices=["cidr", "nginx", "iis", "json"])
+    edbe.set_defaults(func=cmd_edge_blocklist_export)
+    edbx = edbs.add_parser("expire", help="drop expired entries")
+    edbx.add_argument("--root", default=_bl_root)
+    edbx.set_defaults(func=cmd_edge_blocklist_expire)
 
     pos = sub.add_parser(
         "posture",
@@ -5005,7 +5162,22 @@ def build_parser() -> argparse.ArgumentParser:
                      help="force dry-run even if policy mode is enforce")
     enr.add_argument("--findings", default=None,
                      help="JSON file of findings to evaluate instead of a live sweep")
+    enr.add_argument("--indicators", default=None,
+                     help="propagated indicators.json to turn into findings")
+    enr.add_argument("--indicators-key", dest="indicators_key", default=None,
+                     help="Ed25519 public key PEM to verify signed indicators")
     enr.set_defaults(func=cmd_enforce_run)
+    enx = enfs.add_parser("expire",
+                          help="undo automatic actions whose lease expired (dry-run by default)")
+    enx.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    enx.add_argument("--apply", action="store_true",
+                     help="actually undo expired actions")
+    enx.set_defaults(func=cmd_enforce_expire)
+    eny = enfs.add_parser("renew", help="renew an automatic action's lease")
+    eny.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    eny.add_argument("--id", type=int, required=True)
+    eny.add_argument("--minutes", type=int, default=60)
+    eny.set_defaults(func=cmd_enforce_renew)
     ens = enfs.add_parser("status", help="policy, journal and kill-switch state")
     ens.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
     ens.set_defaults(func=cmd_enforce_status)
@@ -5080,6 +5252,13 @@ def build_parser() -> argparse.ArgumentParser:
     wpl.add_argument("--canary-account", action="append", default=[],
                      help="canary account to query (repeatable; default: config canary.accounts)")
     wpl.set_defaults(func=cmd_watch_loop)
+    wph = wps.add_parser("heartbeat", help="verify the sweep heartbeat (or --write one)")
+    wph.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    wph.add_argument("--max-age", dest="max_age", type=float, default=30.0,
+                     help="freshness window in minutes")
+    wph.add_argument("--write", action="store_true",
+                     help="write/advance the heartbeat now")
+    wph.set_defaults(func=cmd_watch_heartbeat)
 
     np_ = sub.add_parser("notify", help="alert channel configuration and delivery")
     nps = np_.add_subparsers(dest="notify_action", required=True)

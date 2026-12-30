@@ -658,16 +658,19 @@ def test_watch_swarm_findings_dedupe_and_new_burst(tmp_path):
             for index, command in enumerate(commands)]
     store.write_text("".join(json.dumps(row) + "\n" for row in rows))
     first = watch._swarm_findings(tmp_path)
-    assert [f["type"] for f in first] == ["swarm_churn"]
-    assert first[0]["process"] == "powershell.exe"
+    first_types = [f["type"] for f in first]
+    assert "swarm_churn" in first_types
+    churn = next(f for f in first if f["type"] == "swarm_churn")
+    assert churn["process"] == "powershell.exe"
     assert watch._swarm_findings(tmp_path) == []
     assert (tmp_path / watch.SWARM_STATE_FILE).exists()
+    assert (tmp_path / watch.SWARM_WINDOW_FILE).exists()
     # A later burst at a new time re-fires.
     later = [_proc(30 - index, cmdline=f"powershell -Command {command}")
              for index, command in enumerate(commands)]
     store.write_text("".join(json.dumps(row) + "\n" for row in later))
     again = watch._swarm_findings(tmp_path)
-    assert [f["type"] for f in again] == ["swarm_churn"]
+    assert "swarm_churn" in [f["type"] for f in again]
 
 
 def test_watch_sweep_surfaces_swarm_finding(tmp_path, monkeypatch):
@@ -833,8 +836,11 @@ def test_posture_ready_root_scores_full(tmp_path):
     canary.deploy(tmp_path, randomize=False)
     canary_tokens.create(tmp_path, "credential",
                          base_url="http://collector:8088")
+    watch.write_heartbeat(tmp_path, {"verdict": "clean", "top_score": 0,
+                                     "findings": []})
     (tmp_path / "config.json").write_text(json.dumps({
-        "canary": {"accounts": ["svc-decoy"]}}))
+        "canary": {"accounts": ["svc-decoy"],
+                   "spns": ["MSSQLSvc/svc-sql.corp.local:1433"]}}))
     res = posture.assess(tmp_path, host_posture=_FAKE_HOST_POSTURE)
     assert res["layers"] == {"detect": True, "deceive": True,
                              "contain": True, "treat": True}
@@ -845,6 +851,8 @@ def test_posture_ready_root_scores_full(tmp_path):
     assert controls["enforcement"]["state"] == "armed"
     assert controls["auto_approve_findings"]["state"] == "configured"
     assert controls["host_wdac"]["state"] == "enforced"
+    assert controls["watch_heartbeat"]["state"] == "fresh"
+    assert controls["canary_spns"]["state"] == "configured"
 
 
 def test_posture_killswitch_and_disabled_enforcement(tmp_path):

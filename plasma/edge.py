@@ -19,12 +19,16 @@ status/status_code, user/username, user_agent/ua).
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import json
 import re
-from collections import Counter
+import time
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import sketch
 from .profile import _row_time
 
 DEFAULT_WINDOW_MINUTES = 10
@@ -40,6 +44,15 @@ EXPLOIT_MIN_PATTERNS = 2
 DIST_MIN_SOURCES = 12
 DIST_MIN_PER_SOURCE = 2
 DIST_MIN_ERRORS = 30
+SINGLE_MIN_SOURCES = 25
+SINGLE_MAX_PER_SOURCE = 2
+SUBNET_MIN_SOURCES = 10
+ARMY_MIN_SOURCES = 6
+ARMY_SEQ_LEN = 3
+
+FOLLOW_STATE_FILE = "edge-follow-state.json"
+FOLLOW_MAX_ROWS = 10000
+FOLLOW_MAX_BYTES = 8 << 20
 
 COMBINED_RE = re.compile(
     r'^(?P<src>\S+)\s+\S+\s+(?P<user>\S+)\s+\[(?P<ts>[^\]]+)\]\s+'
@@ -157,12 +170,13 @@ def _normalize(fields: dict, host: str) -> dict | None:
         user = ""
     ua = str(fields.get("ua") or "")[:200]
     dest_host = str(fields.get("dest_host") or "")[:120]
-    return {
+    row = {
         "ts": ts,
         "host": str(host or fields.get("host") or "edge")[:80],
         "kind": "http",
         "source": "edge",
         "src_ip": src or None,
+        "peer_ip": src or None,
         "method": method or None,
         "path": path,
         "status": status,
@@ -172,6 +186,12 @@ def _normalize(fields: dict, host: str) -> dict | None:
         "description": f"{method or 'REQ'} {path} -> {status} from {src or '-'}",
         "score": 0.0,
     }
+    xff = fields.get("xff")
+    if isinstance(xff, (list, tuple)):
+        cleaned = [str(item)[:64] for item in xff[:10] if item]
+        if cleaned:
+            row["xff"] = cleaned
+    return row
 
 
 def _json_row(data: dict, host: str) -> dict | None:
@@ -190,12 +210,89 @@ def _json_row(data: dict, host: str) -> dict | None:
     ua = _first(data, "user_agent", "ua", "http_user_agent")
     dest_host = _first(data, "dest_host", "vhost", "site", "server_name",
                        "host_header")
+    xff_raw = _first(data, "x_forwarded_for", "x-forwarded-for", "xff",
+                     "forwarded_for", "forwarded")
+    xff = []
+    if isinstance(xff_raw, str):
+        for part in xff_raw.split(","):
+            candidate = part.strip().split(";")[0].strip()
+            if candidate:
+                xff.append(candidate)
+    elif isinstance(xff_raw, list):
+        xff = [str(item).strip() for item in xff_raw if str(item).strip()]
     fields = {
         "ts": ts, "src": src, "path": path, "request": request,
         "method": method, "status": status, "user": user, "ua": ua,
-        "dest_host": dest_host,
+        "dest_host": dest_host, "xff": xff,
     }
     return _normalize(fields, host)
+
+
+def _ip_in(value: str, networks) -> bool:
+    try:
+        address = ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        return False
+    for network in networks or ():
+        try:
+            if address in ipaddress.ip_network(network, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def trusted_proxies(root=None) -> list[str]:
+    """Configured trusted proxy addresses/CIDRs (config edge.trusted_proxies)."""
+    if root is None:
+        return []
+    path = Path(root) / "config.json"
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    edge_cfg = data.get("edge") if isinstance(data, dict) else None
+    values = edge_cfg.get("trusted_proxies") if isinstance(edge_cfg, dict) else None
+    out = []
+    if isinstance(values, (list, tuple)):
+        for value in values:
+            text = str(value or "").strip()
+            if not text:
+                continue
+            try:
+                if "/" in text:
+                    out.append(str(ipaddress.ip_network(text, strict=False)))
+                else:
+                    out.append(str(ipaddress.ip_address(text)))
+            except ValueError:
+                continue
+    return out
+
+
+def effective_source(row: dict, trusted=None) -> str:
+    """The client address to attribute: XFF when the peer is a trusted proxy."""
+    peer = str(row.get("peer_ip") or row.get("src_ip") or "").strip()
+    xff = row.get("xff") or []
+    if xff and trusted and peer and _ip_in(peer, trusted):
+        for candidate in xff:
+            if candidate and not _ip_in(candidate, trusted):
+                return str(candidate).strip()
+    return peer
+
+
+def _apply_effective_source(row: dict, trusted) -> dict:
+    if not trusted or not row.get("xff"):
+        return row
+    peer = str(row.get("peer_ip") or row.get("src_ip") or "").strip()
+    resolved = effective_source(row, trusted)
+    if resolved and resolved != peer:
+        row["src_ip"] = resolved
+        row["description"] = (f"{row.get('method') or 'REQ'} "
+                              f"{row.get('path') or ''} -> "
+                              f"{row.get('status') or 0} from {resolved}")
+    return row
 
 
 def parse_line(line: str, host: str = "edge", fmt: str = "auto") -> dict | None:
@@ -252,10 +349,12 @@ def _tail_lines(path, max_lines: int = DEFAULT_MAX_LINES,
 
 
 def ingest_log(path, out_events, host: str | None = None,
-               max_lines: int = DEFAULT_MAX_LINES, fmt: str = "auto") -> dict:
+               max_lines: int = DEFAULT_MAX_LINES, fmt: str = "auto",
+               trusted_proxy_list=None, root=None) -> dict:
     """Parse a bounded tail of an access log into the local event store."""
     from . import plugin_host
 
+    trusted = list(trusted_proxy_list or []) or trusted_proxies(root)
     lines = _tail_lines(path, max_lines=max_lines)
     edge_host = host or Path(path).name or "edge"
     events = []
@@ -265,7 +364,7 @@ def ingest_log(path, out_events, host: str | None = None,
         if row is None:
             skipped += 1
             continue
-        events.append(row)
+        events.append(_apply_effective_source(row, trusted))
     appended = plugin_host.append_events(out_events, events)
     return {
         "ok": True,
@@ -467,8 +566,311 @@ def probe_findings(rows: list[dict],
                            "— distributed swarm probing"),
             })
 
+
+    # --- distributed single-shot and /24-subnet armies -------------------
+    if entries:
+        newest = entries[-1][0]
+        cutoff = newest.timestamp() - window_s
+        per_src_err: Counter = Counter()
+        per_src_paths: dict[str, Counter] = defaultdict(Counter)
+        for stamp, row in entries:
+            if stamp.timestamp() < cutoff:
+                continue
+            status = int(row.get("status") or 0)
+            if 400 <= status <= 499:
+                src = str(row.get("src_ip") or "").strip()
+                if not src:
+                    continue
+                per_src_err[src] += 1
+                per_src_paths[src][str(row.get("path") or "/")] += 1
+        single = sorted(src for src, count in per_src_err.items()
+                        if 1 <= count <= SINGLE_MAX_PER_SOURCE)
+        if len(single) >= SINGLE_MIN_SOURCES:
+            targets: Counter = Counter()
+            for src in single:
+                targets.update(per_src_paths[src])
+            target_path, target_hits = targets.most_common(1)[0]
+            findings.append({
+                "type": "edge_swarm_single_shot",
+                "key": "single-shot",
+                "score": 8,
+                "sources": len(single),
+                "errors": sum(per_src_err[src] for src in single),
+                "target_path": target_path,
+                "target_hits": target_hits,
+                "sample_sources": single[:10],
+                "window_minutes": int(window_minutes),
+                "detail": (f"{len(single)} distinct sources each made "
+                           f"{SINGLE_MAX_PER_SOURCE} or fewer 4xx requests in "
+                           f"{int(window_minutes)} min (top target "
+                           f"{target_path}) — distributed single-shot army"),
+            })
+        nets: dict[str, set] = defaultdict(set)
+        net_errors: Counter = Counter()
+        for src, count in per_src_err.items():
+            net = _net24(src)
+            if net:
+                nets[net].add(src)
+                net_errors[net] += count
+        subnet_found = 0
+        for net, sources in sorted(nets.items(),
+                                   key=lambda item: (-len(item[1]), item[0])):
+            if subnet_found >= 3:
+                break
+            if len(sources) < SUBNET_MIN_SOURCES:
+                continue
+            subnet_found += 1
+            findings.append({
+                "type": "edge_swarm_subnet",
+                "key": f"subnet:{net}",
+                "score": 8,
+                "subnet": net,
+                "sources": len(sources),
+                "errors": net_errors[net],
+                "sample_sources": sorted(sources)[:10],
+                "window_minutes": int(window_minutes),
+                "detail": (f"{len(sources)} distinct sources in {net} made "
+                           f"{net_errors[net]} 4xx requests in "
+                           f"{int(window_minutes)} min — subnet-sized army"),
+            })
+
+        # --- shared path-sequence signature across many sources ----------
+        sequences: dict[str, list[str]] = defaultdict(list)
+        sig_sources: dict[str, set] = defaultdict(set)
+        for stamp, row in entries:
+            if stamp.timestamp() < cutoff:
+                continue
+            src = str(row.get("src_ip") or "").strip()
+            if not src:
+                continue
+            seq = sequences[src]
+            if len(seq) < ARMY_SEQ_LEN:
+                seq.append(_norm_path(str(row.get("path") or "/")))
+            if len(seq) == ARMY_SEQ_LEN:
+                sig_sources["|".join(seq)].add(src)
+        army = [(sig, sorted(srcs)) for sig, srcs in sig_sources.items()
+                if len(srcs) >= ARMY_MIN_SOURCES]
+        army.sort(key=lambda item: (-len(item[1]), item[0]))
+        for sig, srcs in army[:5]:
+            findings.append({
+                "type": "edge_army_signature",
+                "key": f"signature:{hashlib.sha1(sig.encode(), usedforsecurity=False).hexdigest()[:12]}",
+                "score": 8,
+                "signature": hashlib.sha1(sig.encode(), usedforsecurity=False).hexdigest()[:12],
+                "paths": sig.split("|")[:ARMY_SEQ_LEN],
+                "sources": len(srcs),
+                "sample_sources": srcs[:10],
+                "window_minutes": int(window_minutes),
+                "detail": (f"{len(srcs)} distinct sources followed the same "
+                           f"path sequence ({sig}) in "
+                           f"{int(window_minutes)} min — tooling signature"),
+            })
     findings.sort(key=lambda item: (-item["score"], item["type"], item["key"]))
     return findings[:50]
+
+
+
+def _norm_path(value: str) -> str:
+    """A path shape for army signatures: no query, no ids/numbers."""
+    path = str(value or "/").split("?", 1)[0].strip().lower()
+    path = re.sub(r"\d+", "#", path)
+    return path[:120] or "/"
+
+
+def _net24(value: str):
+    try:
+        address = ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        return None
+    if address.version != 4:
+        return None
+    return str(ipaddress.ip_network(f"{address}/24", strict=False))
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _head_token(path: Path, limit: int = 512) -> str:
+    limit = max(0, min(int(limit), 512))
+    if not limit:
+        return ""
+    try:
+        with path.open("rb") as handle:
+            return hashlib.sha1(handle.read(limit), usedforsecurity=False).hexdigest()
+    except OSError:
+        return ""
+
+
+_ROW_FIELDS = ("ts", "host", "kind", "source", "src_ip", "peer_ip", "method",
+               "path", "status", "user", "user_agent", "dest_host",
+               "description")
+
+
+def _compact_row(row: dict) -> dict:
+    out = {key: row[key] for key in _ROW_FIELDS if key in row}
+    if row.get("xff"):
+        out["xff"] = list(row["xff"])[:10]
+    return out
+
+
+def follow_state_path(root) -> Path:
+    return Path(root) / FOLLOW_STATE_FILE
+
+
+def _load_follow_state(root) -> dict:
+    path = follow_state_path(root)
+    if not path.exists():
+        return {"schema": 1, "logs": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return {"schema": 1, "logs": {}}
+    if not isinstance(data, dict) or not isinstance(data.get("logs"), dict):
+        return {"schema": 1, "logs": {}}
+    return data
+
+
+def _save_follow_state(root, data: dict) -> None:
+    path = follow_state_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{time.time_ns()}.tmp")
+    tmp.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True)
+                   + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def follow_step(root, log_path, host: str | None = None, fmt: str = "auto",
+                window_minutes: int = DEFAULT_WINDOW_MINUTES,
+                trusted_proxy_list=None) -> dict:
+    """Process only new bytes appended to an access log, keep a bounded
+    window in state and run the edge detectors over it."""
+    root = Path(root)
+    log = Path(log_path)
+    if not log.exists():
+        return {"ok": False, "error": f"log not found: {log_path}"}
+    try:
+        size = log.stat().st_size
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)[:200]}
+    state = _load_follow_state(root)
+    key = str(log.resolve())
+    previous = state["logs"].get(key) or {}
+    trusted = list(trusted_proxy_list or []) or trusted_proxies(root)
+    prior_rows: list[dict] = []
+    full_window = FOLLOW_MAX_BYTES
+    if previous:
+        offset = int(previous.get("offset") or 0)
+        saved_head = str(previous.get("head") or "")
+        head = _head_token(log, min(offset, 512))
+        rotated = size < offset or (saved_head and saved_head != head)
+        if rotated:
+            start = max(0, size - full_window)
+        else:
+            start = offset
+            prior_rows = [r for r in (previous.get("rows") or [])
+                          if isinstance(r, dict)]
+    else:
+        start = max(0, size - full_window)
+    if size - start > full_window:
+        start = size - full_window
+    blob = b""
+    if size > start:
+        try:
+            with log.open("rb") as handle:
+                handle.seek(start)
+                blob = handle.read(FOLLOW_MAX_BYTES)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)[:200]}
+    cut = blob.rfind(b"\n")
+    new_lines = new_rows = 0
+    consumed = start
+    fresh: list[dict] = []
+    if cut >= 0:
+        consumed = start + cut + 1
+        text = blob[:cut + 1].decode("utf-8", "replace")
+        edge_host = host or log.name or "edge"
+        for line in text.splitlines():
+            new_lines += 1
+            row = parse_line(line, host=edge_host, fmt=fmt)
+            if row is None:
+                continue
+            fresh.append(_apply_effective_source(row, trusted))
+            new_rows += 1
+    rows = prior_rows + fresh
+    parsed = []
+    for row in rows:
+        stamp = _row_time(row)
+        if stamp is not None:
+            parsed.append((stamp, row))
+    if not parsed:
+        kept: list[dict] = []
+        newest = None
+    else:
+        newest = parsed[-1][0] if all(
+            parsed[i][0] <= parsed[i + 1][0]
+            for i in range(len(parsed) - 1)) else max(item[0] for item in parsed)
+        keep_seconds = max(int(window_minutes) * 60, 600) + 300
+        cutoff = newest.timestamp() - keep_seconds
+        kept = [_compact_row(row) for stamp, row in parsed
+                if stamp.timestamp() >= cutoff]
+        kept.sort(key=lambda row: str(row.get("ts") or ""))
+        kept = kept[-FOLLOW_MAX_ROWS:]
+    hll = sketch.HLL()
+    for row in kept:
+        hll.add(row.get("src_ip"))
+    findings = probe_findings(kept, window_minutes=window_minutes)
+    state["logs"][key] = {
+        "offset": consumed,
+        "head": _head_token(log, min(consumed, 512)),
+        "rows": kept,
+        "hll": hll.to_dict(),
+        "updated_at": _now_iso(),
+    }
+    if len(state["logs"]) > 20:
+        for stale in list(state["logs"].keys())[:-20]:
+            state["logs"].pop(stale, None)
+    _save_follow_state(root, state)
+    counts = Counter(f["type"] for f in findings)
+    return {
+        "ok": True,
+        "log": str(log),
+        "new_lines": new_lines,
+        "new_rows": new_rows,
+        "window_rows": len(kept),
+        "distinct_sources_estimate": hll.estimate(),
+        "findings": findings,
+        "count": len(findings),
+        "counts": dict(counts),
+        "top_score": max((f["score"] for f in findings), default=0),
+    }
+
+
+def follow(root, log_path, host: str | None = None, fmt: str = "auto",
+           window_minutes: int = DEFAULT_WINDOW_MINUTES,
+           trusted_proxy_list=None, loop: bool = False, interval: int = 60,
+           ingest: bool = True) -> dict:
+    """Stream-follow an access log; optionally loop and feed the inbox."""
+
+    def one_cycle():
+        result = follow_step(root, log_path, host=host, fmt=fmt,
+                             window_minutes=window_minutes,
+                             trusted_proxy_list=trusted_proxy_list)
+        if ingest and result.get("ok") and result.get("findings"):
+            try:
+                from . import inbox as inbox_mod
+                inbox_mod.ingest(root, result["findings"], source="edge-follow")
+            except OSError:
+                pass
+        return result
+
+    if not loop:
+        return one_cycle()
+    while True:
+        result = one_cycle()
+        print(json.dumps(result, separators=(",", ":"), default=str),
+              flush=True)
+        time.sleep(max(5, int(interval)))
 
 
 def scan_store(events_path, max_rows: int = 5000,

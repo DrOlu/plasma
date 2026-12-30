@@ -1676,11 +1676,15 @@ checks, and either propose a plan (default / --dry-run) or execute the
 allowed subset (--apply).
 
 The policy decides, not the caller. A high score does not bypass an
-approval requirement.""",
+approval requirement. block_ip targets are guarded by the blocklist
+allowlist, per-type hourly caps (max_per_type_per_hour) bound action floods,
+and automatic actions carry a lease (auto_undo_minutes) that enforce expire
+later undoes unless renewed.""",
     [
         ("Dry-run", "plasma enforce run --dry-run"),
         ("Apply", "plasma enforce run --apply"),
         ("Use a findings file", "plasma enforce run --findings findings.json --dry-run"),
+        ("Propagated indicators", "plasma enforce run --indicators estate/indicators.json --indicators-key pub.pem --dry-run"),
     ],
     safety=PLAN_GATED,
     see_also=["enforce status", "enforce pending", "watch once"],
@@ -4079,16 +4083,22 @@ _add("swarm indicators", _c(
 source addresses (block_ip), hashes (quarantine_file), accounts
 (disable_user) and hosts (isolate_host), each with the finding that
 produced it. Estate sync already writes this as indicators.json.""",
-    [("From findings.json", "plasma swarm indicators --findings estate/findings.json")],
+    [("From findings.json", "plasma swarm indicators --findings estate/findings.json"),
+     ("Sign the bundle", "plasma swarm indicators --findings estate/findings.json --sign-key plugin-private.pem"),
+     ("Verify a signed findings file", "plasma swarm indicators --findings estate/findings.json --verify-key plugin-public.pem")],
     safety=READ_ONLY,
+    notes=["Signed bundles use Ed25519 (same key family as plugin signing); enforce run --indicators verifies with --indicators-key."],
 ))
 
 _add("edge", _c(
-    "reverse-proxy/WAF/IdP access logs: ingest + probing detectors",
+    "reverse-proxy/WAF/IdP access logs: ingest, follow, blocklist + probing detectors",
     """The internet-facing edge is where autonomous pentest tools spend most of
 their effort. Ingest nginx/apache combined or JSON-lines access logs into the
 same bounded local event store as kind=http rows, then detect the swarm
-shapes: enumeration, login bursts, exploit payloads and distributed probing.
+shapes: enumeration, login bursts, exploit payloads, distributed probing,
+single-shot armies, /24 subnets and shared path-sequence signatures. edge
+follow streams only new bytes into a bounded rolling window; edge blocklist
+keeps expiring IP/CIDR entries with allowlist guards and nginx/IIS exports.
 Nothing is shipped off the host.""",
     [("Ingest", "plasma edge ingest access.log --events data/events.jsonl --host edge1"),
      ("Scan", "plasma edge scan --events data/events.jsonl")],
@@ -4102,8 +4112,10 @@ _add("edge ingest", _c(
     "ingest a bounded tail of an access log",
     "Parses nginx/apache combined or JSON-lines records into kind=http rows and appends them to --events with bounded dedupe.",
     [("Combined log", "plasma edge ingest /var/log/nginx/access.log --events data/events.jsonl --host edge1"),
-     ("JSON lines", "plasma edge ingest waf.jsonl --events data/events.jsonl --fmt json")],
+     ("JSON lines behind a trusted proxy", "plasma edge ingest waf.jsonl --events data/events.jsonl --fmt json --root C:\\ProgramData\\Plasma"),
+     ("Explicit trusted proxy", "plasma edge ingest access.log --events data/events.jsonl --trusted-proxy 10.0.0.0/8")],
     safety=LOCAL_WRITE,
+    notes=["X-Forwarded-For is only trusted when the peer is in config edge.trusted_proxies (or --trusted-proxy); the effective source becomes src_ip and the peer is kept as peer_ip."],
 ))
 
 _add("edge scan", _c(
@@ -4145,6 +4157,97 @@ containment proposals. Exits 0 only when every scenario holds.""",
      ("One scenario", "plasma eval swarm --name credential_canary")],
     safety=READ_ONLY,
     see_also=["eval", "eval agent", "swarm"],
+))
+
+
+_add("edge follow", _c(
+    "stream new access-log bytes into a bounded rolling window and scan",
+    """Reads only the bytes appended since the last call (offset + head hash in
+<root>/edge-follow-state.json), appends parsed rows to a bounded rolling
+window (10 minutes, 10,000 rows, distinct sources estimated with a 256-byte
+HyperLogLog sketch) and runs the full edge detector set over that window.
+A rotated or truncated log resets the offset. Findings are fed to the inbox
+unless --no-ingest is given.""",
+    [("One step", "plasma edge follow /var/log/nginx/access.log --root C:\\ProgramData\\Plasma --host edge1"),
+     ("Loop every 30s", "plasma edge follow access.log --root .plasma --loop --interval 30")],
+    safety=LOCAL_WRITE,
+    notes=["Bounded: at most 8 MB read per step, 10,000 rows in state, 20 logs tracked."],
+))
+
+_add("edge blocklist", _c(
+    "expiring blocklist for edge sources with allowlist guards and exports",
+    """A bounded local list of IP/CIDR entries with a TTL (default 60 min),
+refused when the value is invalid, wider than /8, or overlaps the configured
+allowlist (blocklist.allowlist, default config edge.allowlist). Exported in
+the formats an edge device understands: nginx deny, IIS ipSecurity, CIDR or
+JSON. enforce adds automatic block_ip targets here and removes them when an
+auto-undo fires.""",
+    [("List", "plasma edge blocklist list"),
+     ("Add", "plasma edge blocklist add 203.0.113.9 --reason 'edge login' --ttl 30"),
+     ("Export for nginx", "plasma edge blocklist export --format nginx")],
+    safety=LOCAL_WRITE,
+))
+
+_add("edge blocklist list", _c(
+    "list unexpired blocklist entries",
+    "Shows value, reason, score, source, created and expiry times; --all includes expired rows.",
+    [("List", "plasma edge blocklist list --all")],
+    safety=READ_ONLY,
+))
+_add("edge blocklist add", _c(
+    "add or refresh one IP/CIDR entry",
+    "Validates the value (prefix >= /8), refuses allowlisted ranges, sets the TTL and prints the entry.",
+    [("Add", "plasma edge blocklist add 203.0.113.9 --reason 'edge login' --score 9 --ttl 30")],
+    safety=LOCAL_WRITE,
+))
+_add("edge blocklist remove", _c(
+    "remove one blocklist entry",
+    "Removes the exact value from the blocklist.",
+    [("Remove", "plasma edge blocklist remove 203.0.113.9")],
+    safety=LOCAL_WRITE,
+))
+_add("edge blocklist export", _c(
+    "render the blocklist for an edge device",
+    "Formats: cidr, nginx (deny lines), iis (ipSecurity XML), json. Only unexpired entries are exported.",
+    [("nginx", "plasma edge blocklist export --format nginx"),
+     ("IIS", "plasma edge blocklist export --format iis")],
+    safety=READ_ONLY,
+))
+_add("edge blocklist expire", _c(
+    "drop expired blocklist entries",
+    "Removes entries whose TTL elapsed and reports the removed values.",
+    [("Expire", "plasma edge blocklist expire")],
+    safety=LOCAL_WRITE,
+))
+
+_add("enforce expire", _c(
+    "undo automatic actions whose lease expired",
+    """Automatic actions carry a lease (enforcement.auto_undo_minutes, default
+60). Dry-run by default: lists expired leases. With --apply each expired
+action is undone through the actuate undo dry-run -> plan -> apply flow; a
+blocklist entry added by the action is removed too. Kill switch still
+applies. Renewed leases are skipped.""",
+    [("See what would expire", "plasma enforce expire"),
+     ("Undo expired actions", "plasma enforce expire --apply")],
+    safety=PLAN_GATED,
+    see_also=["enforce renew", "enforce run"],
+))
+_add("enforce renew", _c(
+    "renew an automatic action's lease",
+    "Appends a renewal to the journal so enforce expire leaves the applied automatic action in place for another N minutes.",
+    [("Renew", "plasma enforce renew --id 12 --minutes 120")],
+    safety=LOCAL_WRITE,
+))
+
+_add("watch heartbeat", _c(
+    "verify the sweep heartbeat (or write one)",
+    """Every watch sweep writes a hash-chained heartbeat (<root>/watch-heartbeat.json)
+so a watcher that was silently killed is visible. Without --write this
+verifies presence, freshness (--max-age minutes, default 30) and the digest
+chain; posture includes the same check.""",
+    [("Verify", "plasma watch heartbeat --root C:\\ProgramData\\Plasma"),
+     ("Write now", "plasma watch heartbeat --write")],
+    safety=READ_ONLY,
 ))
 
 # END_OF_HELP_SOURCE

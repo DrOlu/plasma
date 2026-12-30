@@ -29,6 +29,7 @@ import calendar
 import hashlib
 import json
 import time
+from collections import Counter
 from pathlib import Path
 
 from . import actuate, agentstate, killswitch
@@ -72,6 +73,13 @@ DEFAULT_POLICY = {
         {"finding": "swarm_scan", "action": "kill_process"},
         {"finding": "swarm_fanout", "action": "kill_process"},
     ],
+    # A lease on every automatic action: after this many minutes the action
+    # is undone unless renewed, so swarm-speed containment never leaves a
+    # permanent rule behind on a NAT'd or spoofed target. 0 disables.
+    "auto_undo_minutes": 60,
+    # Per-type hourly caps: a flood of findings cannot fill the firewall or
+    # kill table. Counted from the journal's applied rows in the last hour.
+    "max_per_type_per_hour": {"block_ip": 20, "kill_process": 10},
 }
 
 RISK = {
@@ -173,6 +181,22 @@ def load_policy(root) -> dict:
                 auto_rules.append({"finding": finding, "action": action})
     policy["auto_approve_findings"] = auto_rules
     try:
+        policy["auto_undo_minutes"] = max(
+            0, min(int(policy.get("auto_undo_minutes", 60)), 7 * 24 * 60))
+    except (TypeError, ValueError):
+        policy["auto_undo_minutes"] = 60
+    raw_caps = policy.get("max_per_type_per_hour")
+    caps = {}
+    if isinstance(raw_caps, dict):
+        for action, value in raw_caps.items():
+            try:
+                caps[str(action)] = max(1, int(value))
+            except (TypeError, ValueError):
+                continue
+    else:
+        caps = {}
+    policy["max_per_type_per_hour"] = caps
+    try:
         policy["cooldown_minutes"] = max(0, int(policy.get("cooldown_minutes", 30)))
     except (TypeError, ValueError):
         policy["cooldown_minutes"] = 30
@@ -257,6 +281,15 @@ def proposals(findings: list[dict], policy: dict) -> list[dict]:
             action = "block_ip"
             target = str(finding.get("source") or finding.get("src_ip"))
             why.append(f"{ftype} source {target}")
+        elif ftype == "indicator_source" and (
+                finding.get("source") or finding.get("src_ip")):
+            action = "block_ip"
+            target = str(finding.get("source") or finding.get("src_ip"))
+            why.append(f"propagated indicator source {target}")
+        elif ftype == "indicator_user" and finding.get("user"):
+            action = "disable_user"
+            target = str(finding.get("user"))
+            why.append(f"propagated indicator account {target}")
         elif ftype.startswith("swarm_") and finding.get("pid") not in (
                 None, "", "-"):
             action = "kill_process"
@@ -393,6 +426,14 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
         findings = sweep.get("findings", [])
 
     proposed = proposals(findings, policy)
+    from . import blocklist as blocklist_mod
+    for item in proposed:
+        if item["action"] == "block_ip" and item["target"]:
+            guard = blocklist_mod.protected_reason(root, item["target"])
+            if guard:
+                item["mode"] = "denied"
+                item["eligible"] = False
+                item["reasons"].append(f"blocklist guard: {guard}")
     armed = policy["enabled"] and (policy["mode"] == "enforce" or apply is True)
     if apply is False:
         armed = False
@@ -420,6 +461,7 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
 
     results = []
     actions_taken = 0
+    hour_counts = _applied_by_action_last_hour(root)
     for item in proposed:
         entry = dict(item)
         entry["finding_digest"] = hashlib.sha256(
@@ -449,6 +491,13 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
                            policy["cooldown_minutes"]):
             entry["status"] = "skipped"
             entry["reason"] = f"cooldown ({policy['cooldown_minutes']} min)"
+        elif item["action"] in policy["max_per_type_per_hour"] and \
+                hour_counts.get(item["action"], 0) >= \
+                policy["max_per_type_per_hour"][item["action"]]:
+            entry["status"] = "skipped"
+            entry["reason"] = (
+                f"per-type hourly cap for {item['action']} reached "
+                f"({policy['max_per_type_per_hour'][item['action']]})")
         else:
             outcome = actuate.execute(
                 item["action"], root=root, target=item["target"],
@@ -480,6 +529,22 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
                         ("ok", "verification", "output", "action")
                         if k in applied}
                     actions_taken += 1
+                    hour_counts[item["action"]] += 1
+                    if item["mode"] == "auto" and item["action"] != "snapshot":
+                        entry["auto"] = True
+                        if policy["auto_undo_minutes"]:
+                            lease_until = round(
+                                time.time() + policy["auto_undo_minutes"] * 60, 3)
+                            entry["lease_until"] = lease_until
+                            entry["lease_expires_at"] = _iso_epoch(lease_until)
+                        if item["action"] == "block_ip":
+                            added = blocklist_mod.add(
+                                root, item["target"],
+                                reason=f"enforce: {item['type']}",
+                                score=item["score"],
+                                ttl_minutes=policy["auto_undo_minutes"] or None,
+                                source="enforce")
+                            entry["blocklist"] = bool(added.get("ok"))
         if item["action"] == "kill_process" and capture is not None:
             entry["capture"] = capture.get("status")
         results.append(_append_journal(root, entry))
@@ -489,7 +554,10 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
         "policy": {"enabled": policy["enabled"], "mode": policy["mode"],
                    "min_score": policy["min_score"],
                    "max_actions_per_run": policy["max_actions_per_run"],
+                   "auto_undo_minutes": policy["auto_undo_minutes"],
+                   "max_per_type_per_hour": policy["max_per_type_per_hour"],
                    "armed": armed},
+        "hourly_counts": dict(hour_counts),
         "findings": len(findings),
         "proposed": len(proposed),
         "applied": sum(1 for r in results if r["status"] == "applied"),
@@ -639,3 +707,175 @@ def status(root) -> dict:
         "pending": sum(1 for r in rows if r.get("status") == "pending_approval"),
         "kill_switch": killswitch.blocked(Path(root), host=None, risk="medium"),
     }
+
+
+# ---------------------------------------------------------------------------
+# automatic-action leases (auto-undo) and per-type hourly caps
+# ---------------------------------------------------------------------------
+
+def _epoch_from_ts(value):
+    try:
+        return calendar.timegm(time.strptime(str(value), "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _iso_epoch(epoch: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+
+def _applied_by_action_last_hour(root) -> Counter:
+    cutoff = time.time() - 3600
+    counts: Counter = Counter()
+    for row in _read_journal(root):
+        if row.get("status") != "applied":
+            continue
+        epoch = _epoch_from_ts(row.get("ts"))
+        if epoch is not None and epoch >= cutoff:
+            counts[str(row.get("action") or "")] += 1
+    return counts
+
+
+def renew(root, entry_id, minutes: int = 60) -> dict:
+    """Renew an applied automatic action's lease so auto-undo does not fire."""
+    root = Path(root)
+    rows = _read_journal(root)
+    match = next((r for r in rows if r.get("id") == entry_id), None)
+    if match is None:
+        return {"ok": False, "error": f"no journal entry {entry_id}"}
+    if match.get("status") != "applied" or not match.get("auto"):
+        return {"ok": False, "error": "entry is not an applied automatic action"}
+    minutes = max(1, min(int(minutes), 24 * 60))
+    entry = {
+        "action": "renew", "renew_of": entry_id, "minutes": minutes,
+        "target": match.get("target"), "ts": _now(), "status": "renewed",
+        "reason": f"lease renewed by {minutes} min",
+    }
+    saved = _append_journal(root, entry)
+    return {"ok": True, "entry": saved, "renew_of": entry_id,
+            "minutes": minutes}
+
+
+def expire(root, apply: bool = False, undo_fn=None, now: float | None = None) -> dict:
+    """Undo automatic actions whose lease expired (unless renewed).
+
+    Dry-run by default: lists what would be undone. With ``apply=True`` each
+    expired action is undone through the actuate undo dry-run → plan → apply
+    flow (kill switch still applies); a blocklist entry is removed too.
+    ``undo_fn`` is an injection seam for tests and purple-team scenarios.
+    """
+    root = Path(root)
+    now = time.time() if now is None else float(now)
+    rows = _read_journal(root)
+    renewals: Counter = Counter()
+    for row in rows:
+        if row.get("action") == "renew" and row.get("renew_of"):
+            try:
+                renewals[str(row["renew_of"])] += int(row.get("minutes") or 0) * 60
+            except (TypeError, ValueError):
+                continue
+    done = {row.get("undoes") for row in rows
+            if row.get("action") == "undo"
+            and row.get("status") in ("applied", "undone")}
+    done.update(row.get("undo_of") for row in rows
+                if row.get("action") == "auto_undo"
+                and row.get("status") == "applied")
+    candidates = []
+    leased = 0
+    for row in rows:
+        if row.get("status") != "applied" or not row.get("auto"):
+            continue
+        try:
+            until = float(row.get("lease_until") or 0)
+        except (TypeError, ValueError):
+            continue
+        if until <= 0:
+            continue
+        leased += 1
+        if row.get("id") in done:
+            continue
+        until += renewals.get(str(row["id"]), 0)
+        if until <= now:
+            candidates.append(row)
+    results = []
+    undo_call = undo_fn or actuate.undo
+    for row in candidates:
+        result = {"id": row["id"], "action": row.get("action"),
+                  "target": row.get("target"), "expired": True}
+        if not apply:
+            result["undo"] = "would-undo"
+            results.append(result)
+            continue
+        try:
+            dry = undo_call(root, row["id"], apply=False)
+            plan = dry.get("id") if isinstance(dry, dict) else None
+            if not plan:
+                result["undo"] = "failed"
+                result["error"] = str((dry or {}).get("error"))[:200]
+            else:
+                finished = undo_call(root, row["id"], apply=True, plan=plan)
+                ok = isinstance(finished, dict) and finished.get("ok") is True
+                result["undo"] = "applied" if ok else "failed"
+                if not ok:
+                    result["error"] = str(
+                        (finished or {}).get("failure")
+                        or (finished or {}).get("error"))[:200]
+        except Exception as exc:  # noqa: BLE001 - an undo failure is data
+            result["undo"] = "failed"
+            result["error"] = str(exc)[:200]
+        journal_entry = {
+            "action": "auto_undo", "undo_of": row["id"],
+            "orig_action": row.get("action"), "target": row.get("target"),
+            "ts": _now(), "reason": "automatic lease expired",
+            "status": "applied" if result["undo"] == "applied" else "failed",
+        }
+        if result.get("error"):
+            journal_entry["error"] = result["error"]
+        _append_journal(root, journal_entry)
+        if result["undo"] == "applied" and row.get("action") == "block_ip":
+            try:
+                from . import blocklist as blocklist_mod
+                blocklist_mod.remove(root, row.get("target"))
+            except OSError:
+                pass
+        results.append(result)
+    return {
+        "ok": True,
+        "checked_leases": leased,
+        "expired": len(candidates),
+        "applied": sum(1 for item in results
+                       if item.get("undo") == "applied"),
+        "results": results,
+    }
+
+
+def indicator_findings(indicators: dict) -> list[dict]:
+    """Turn a propagated indicators bundle into policy-evaluable findings."""
+    if not isinstance(indicators, dict):
+        return []
+    out: list[dict] = []
+    for item in indicators.get("sources") or []:
+        if not isinstance(item, dict):
+            continue
+        value = str(item.get("value") or "").strip()
+        if not value:
+            continue
+        out.append({
+            "type": "indicator_source", "score": 9, "source": value,
+            "src_ip": value, "key": f"indicator:{value}",
+            "detail": (f"propagated indicator source {value} "
+                       f"({item.get('reason') or 'indicator'})"),
+        })
+    for item in indicators.get("users") or []:
+        if not isinstance(item, dict):
+            continue
+        value = str(item.get("value") or "").strip()
+        if not value:
+            continue
+        out.append({
+            "type": "indicator_user", "score": 9, "user": value,
+            "key": f"indicator:{value}",
+            "detail": (f"propagated indicator account {value} "
+                       f"({item.get('reason') or 'indicator'})"),
+        })
+    return out

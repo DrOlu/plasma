@@ -201,10 +201,16 @@ one invocation. `notify` validates and tests delivery channels.
 ```text
 plasma swarm scan --events FILE [--window N] [--short-window N] [--max-rows N] [--host H]
 plasma swarm estate --ledger ESTATE.json
-plasma swarm indicators --findings findings.json
-plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--max-lines N]
+plasma swarm indicators --findings findings.json [--sign-key PEM] [--verify-key PEM]
+plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--max-lines N] [--trusted-proxy CIDR ...] [--root R]
 plasma edge scan --events FILE [--window N] [--max-rows N]
+plasma edge follow LOG [--root PATH] [--host H] [--fmt F] [--window N] [--trusted-proxy CIDR ...] [--loop --interval S] [--no-ingest]
+plasma edge blocklist list|add VALUE [--reason R] [--score N] [--ttl MIN]|remove VALUE|export [--format cidr|nginx|iis|json]|expire [--root PATH]
 plasma posture [--root PATH] [--offline]
+plasma watch heartbeat [--root PATH] [--max-age MIN] [--write]
+plasma enforce expire [--apply] | enforce renew --id N [--minutes M]
+plasma enforce run ... [--indicators indicators.json --indicators-key PUB.pem]
+plasma estate sync ... [--sign-key PRIVATE.pem]
 plasma eval swarm [--name SCENARIO ...]
 ```
 

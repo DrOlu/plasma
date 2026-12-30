@@ -525,6 +525,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1360" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.36.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1351" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2755,6 +2766,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1360" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.36.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1351" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3534,21 +3556,21 @@
 
 
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.35.1</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.36.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.35.1</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.36.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1183 tests</span>
+<span class="raft-badge">1223 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -3780,11 +3802,23 @@ write <code>events.jsonl</code> directly and never get a shell.</p>
 Outbound adapters push bounded batches: <code>plasma export webhook|syslog</code>.
 See <a href="plugin-api/">Plugins</a> for the manifest, protocol, lifecycle, security
 model and schemas.</p>
+<h2 id="whats-new-in-1360">What's new in 1.36.0<a class="headerlink" href="#whats-new-in-1360" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Armies at scale (lake-less).</strong></li>
+<li><strong>Edge streaming and signatures.</strong> <code>plasma edge follow</code> parses only new log bytes into a bounded rolling window with a 256-byte HyperLogLog distinct-source sketch. New detectors: <code>edge_army_signature</code> (many sources sharing a 3-path tooling sequence), <code>edge_swarm_single_shot</code> (25+ sources × 1–2 4xx) and <code>edge_swarm_subnet</code> (/24-sized army).</li>
+<li><strong>Trusted proxies and expiring blocklist.</strong> X-Forwarded-For is honoured only from <code>edge.trusted_proxies</code>; <code>peer_ip</code> and the effective <code>src_ip</code> are both kept. <code>plasma edge blocklist list|add|remove|export|expire</code> keeps TTL entries (allowlist + /8 guards) and exports nginx deny, IIS ipSecurity, CIDR or JSON.</li>
+<li><strong>Leases, caps and signed propagation.</strong> Auto-approved actions carry an <code>auto_undo_minutes</code> lease: <code>enforce expire [--apply]</code> undoes expired leases (undo dry-run → plan → apply) and removes their blocklist entries; <code>enforce renew</code> extends one. <code>max_per_type_per_hour</code> caps action floods; allowlisted block targets are denied. Ed25519-signed <code>indicators.json</code> (<code>--sign-key</code> / <code>--verify-key</code>, <code>estate sync --sign-key</code>) feed <code>enforce run --indicators --indicators-key</code>.</li>
+<li><strong>Identity.</strong> Ledgers carry a 24h / 6h-half-life <code>failure_decay</code> sketch → <code>estate_spray_swarm_slow</code>; <code>successes</code> by source → <code>estate_spray_success</code>; breadth thresholds scale with <code>sqrt(hosts)</code> above 36 hosts; canary SPNs (<code>canary.spns</code>) fire <code>canary_spn_ticketed</code> on 4769.</li>
+<li><strong>On-host toolchain footprints.</strong> <code>swarm_spawn_rate</code>, <code>swarm_recon</code>, <code>swarm_lolbin_breadth</code>, <code>swarm_beacon</code>, <code>swarm_identity_burst</code>.</li>
+<li><strong>Resilience and performance.</strong> Inbox coalescing + priority eviction under flood, 60-finding sweep cap, hash-chained <code>watch-heartbeat.json</code> and <code>plasma watch heartbeat</code>, one tail read per sweep shared by chain/swarm/edge, incremental swarm/edge window state, <code>plasma/sketch.py</code> HLL.</li>
+<li><strong>Purple team.</strong> <code>plasma eval swarm</code> is now 17 scenarios (adds host_agent_toolkit, army_wave_edge, slow_spray, xff_and_blocklist, auto_undo_lease, flood_priority, signed_indicators).</li>
+<li><strong>Tests.</strong> 40 new tests in <code>tests/test_army.py</code> (1223 collected). Full suite, ruff and bandit (0 medium/high) pass.</li>
+</ul>
 <h2 id="whats-new-in-1351">What's new in 1.35.1<a class="headerlink" href="#whats-new-in-1351" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Service-host false positives removed (found on the live estate).</strong> <code>svchost.exe</code> (one image, many <code>-k</code>/<code>-s</code> service instances) no longer trips <code>swarm_churn</code>; <code>services.exe</code>, <code>svchost.exe</code>, <code>explorer.exe</code> and the other Windows service/COM hosts no longer trip <code>swarm_branching</code> (<code>cmd.exe</code>/<code>powershell.exe</code> still do). Real stores on WS1 and WS2 now scan clean.</li>
 <li><strong>Single-bucket estate bursts detected.</strong> The estate merge now keeps the zero activity buckets from every host ledger, so a burst that lands in the only active 5-minute bucket (<code>estate_swarm_burst</code>) is reported instead of being dropped by a one-key median.</li>
-<li><strong><code>eval swarm</code> burst scenario stabilised</strong> against 5-minute bucket alignment (guaranteed ≥ 180 rows in the larger bucket). 1183 tests.</li>
+<li><strong><code>eval swarm</code> burst scenario stabilised</strong> against 5-minute bucket alignment (guaranteed ≥ 180 rows in the larger bucket). 1223 tests.</li>
 </ul>
 <h2 id="whats-new-in-1350">What's new in 1.35.0<a class="headerlink" href="#whats-new-in-1350" title="Permanent link">&para;</a></h2>
 <ul>
@@ -3804,7 +3838,7 @@ model and schemas.</p>
 <li><strong><code>job submit --wait</code> works.</strong> The <code>wait</code> flag no longer shadows the wait helper (previously <code>TypeError: 'bool' object is not callable</code>).</li>
 <li><strong>Windows job liveness probe no longer kills the job.</strong> <code>os.kill(pid, 0)</code> on Windows calls <code>TerminateProcess</code>, so <code>job status</code>/<code>job wait</code> could terminate a running job; the probe now uses <code>OpenProcess</code> + <code>GetExitCodeProcess</code>.</li>
 <li><strong>Fast-job race fixed.</strong> The parent no longer overwrites a terminal state with <code>running</code> if the worker finished before the pid was recorded.</li>
-<li><strong><code>job wait</code> timeout envelope</strong> is returned cleanly instead of a nested error object. 1183 tests.</li>
+<li><strong><code>job wait</code> timeout envelope</strong> is returned cleanly instead of a nested error object. 1223 tests.</li>
 </ul>
 <h2 id="whats-new-in-1340">What's new in 1.34.0<a class="headerlink" href="#whats-new-in-1340" title="Permanent link">&para;</a></h2>
 <ul>

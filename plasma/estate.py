@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import socket
 import time
@@ -55,6 +56,15 @@ ESTATE_MAX_FAILURE_SOURCES = 200
 ESTATE_MAX_EDGE_SOURCES = 200
 ESTATE_MAX_BURST_HOSTS = 200
 FAILURE_IDS = frozenset({4625, 4771, 4776})
+SUCCESS_IDS = frozenset({4624, 4768})
+# Decayed failure memory: weights halve every 6h over a 24h lookback, so a
+# low-and-slow spray spread over hours still surfaces without keeping events.
+FAILURE_DECAY_HALF_LIFE_HOURS = 6
+FAILURE_DECAY_LOOKBACK_HOURS = 24
+MAX_DECAY_USERS = 100
+MAX_DECAY_SOURCES = 50
+MAX_SUCCESS_SOURCES = 50
+ADAPTIVE_THRESHOLD_MIN_HOSTS = 36
 
 # Audit IDs that make a row part of the identity feed. The identity collector
 # normalises most of these to kind="auth"; the ID set also catches imported
@@ -180,6 +190,27 @@ def build(events_path, host: str | None = None, role: str = "member",
     edge_requests = 0
     edge_errors = 0
     edge_sources: Counter = Counter()
+    decay_users: Counter = Counter()
+    decay_sources: Counter = Counter()
+    decay_pairs: dict[str, Counter] = defaultdict(Counter)
+    decay_start = end - timedelta(hours=FAILURE_DECAY_LOOKBACK_HOURS)
+    success_total = 0
+    success_sources: dict[str, dict] = {}
+
+    def _add_decay(stamp, failure_id, failure_row):
+        if failure_id not in FAILURE_IDS or stamp < decay_start or stamp > end:
+            return
+        age_hours = max(0.0, (end - stamp).total_seconds() / 3600.0)
+        weight = 0.5 ** (age_hours / FAILURE_DECAY_HALF_LIFE_HOURS)
+        account = _user(failure_row.get("user"))
+        if account:
+            decay_users[account] += weight
+        source = str(failure_row.get("dest_ip") or "").strip()[:45]
+        if source:
+            decay_sources[source] += weight
+            if account:
+                decay_pairs[source][account] += weight
+
     for row in rows:
         stamp = _stamp(row.get("ts"))
         if stamp is None:
@@ -193,6 +224,7 @@ def build(events_path, host: str | None = None, role: str = "member",
         if stamp < start:
             if is_identity:
                 identity_before_window = True
+            _add_decay(stamp, event_id, row)
             continue
         used += 1
         last_event = stamp if last_event is None else max(last_event, stamp)
@@ -210,6 +242,22 @@ def build(events_path, host: str | None = None, role: str = "member",
                 failures_by_source[failed_source] += 1
                 if failed_account:
                     failure_pairs[failed_source][failed_account] += 1
+            _add_decay(stamp, event_id, row)
+        if event_id in SUCCESS_IDS:
+            success_total += 1
+            success_source = str(row.get("dest_ip") or "").strip()[:45]
+            if success_source:
+                entry = success_sources.get(success_source)
+                if entry is None:
+                    entry = {"count": 0, "first": stamp, "last": stamp,
+                             "users": Counter()}
+                    success_sources[success_source] = entry
+                entry["count"] += 1
+                entry["first"] = min(entry["first"], stamp)
+                entry["last"] = max(entry["last"], stamp)
+                success_account = _user(row.get("user"))
+                if success_account:
+                    entry["users"][success_account] += 1
         if kind == "http":
             edge_requests += 1
             try:
@@ -311,6 +359,40 @@ def build(events_path, host: str | None = None, role: str = "member",
             "errors": edge_errors,
             "sources": _top(edge_sources, MAX_EDGE_SOURCES),
         },
+        "failure_decay": {
+            "half_life_hours": FAILURE_DECAY_HALF_LIFE_HOURS,
+            "lookback_hours": FAILURE_DECAY_LOOKBACK_HOURS,
+            "users": {user: round(weight, 2) for user, weight in
+                      sorted(decay_users.items(),
+                             key=lambda item: (-item[1], item[0]))[
+                              :MAX_DECAY_USERS]},
+            "sources": {
+                source: {
+                    "weight": round(weight, 2),
+                    "users": {user: round(uw, 2) for user, uw in
+                              sorted(decay_pairs.get(source, Counter()).items(),
+                                     key=lambda item: (-item[1], item[0]))[:10]},
+                }
+                for source, weight in sorted(
+                    decay_sources.items(),
+                    key=lambda item: (-item[1], item[0]))[:MAX_DECAY_SOURCES]
+            },
+        },
+        "successes": {
+            "count": success_total,
+            "by_source": {
+                source: {
+                    "count": entry["count"],
+                    "first": entry["first"].isoformat().replace("+00:00", "Z"),
+                    "last": entry["last"].isoformat().replace("+00:00", "Z"),
+                    "users": _top(entry["users"], 5),
+                }
+                for source, entry in sorted(
+                    success_sources.items(),
+                    key=lambda item: (-item[1]["count"], item[0])
+                )[:MAX_SUCCESS_SOURCES]
+            },
+        },
     }
     ledger = sign_ledger(ledger)
     blob = len(json.dumps(ledger, separators=(",", ":")))
@@ -329,6 +411,12 @@ def build(events_path, host: str | None = None, role: str = "member",
             list((failures.get("by_source") or {}).items())[:20])
         edge = ledger.get("edge") or {}
         edge["sources"] = dict(list((edge.get("sources") or {}).items())[:20])
+        decay = ledger.get("failure_decay") or {}
+        decay["users"] = dict(list((decay.get("users") or {}).items())[:20])
+        decay["sources"] = dict(list((decay.get("sources") or {}).items())[:20])
+        successes = ledger.get("successes") or {}
+        successes["by_source"] = dict(
+            list((successes.get("by_source") or {}).items())[:20])
         ledger["size_after_trim"] = len(
             json.dumps(ledger, separators=(",", ":")))
         ledger = sign_ledger(ledger)
@@ -412,6 +500,10 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
     edge_sources: dict[str, dict] = {}
     edge_requests = 0
     edge_errors = 0
+    decay_users: dict[str, dict[str, float]] = defaultdict(dict)
+    decay_sources: dict[str, dict] = {}
+    success_total = 0
+    success_sources: dict[str, dict] = {}
     hosts = {}
     window = 0
     max_age = max(1, int(max_age_minutes))
@@ -517,6 +609,61 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
                 str(source), {"count": 0, "hosts": set()})
             target["count"] += value
             target["hosts"].add(host)
+        decay = _table(ledger.get("failure_decay"))
+        for user, weight in _table(decay.get("users")).items():
+            try:
+                value = float(weight or 0)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                decay_users[str(user)][host] = \
+                    decay_users[str(user)].get(host, 0.0) + value
+        for source, entry in _table(decay.get("sources")).items():
+            if not isinstance(entry, dict):
+                continue
+            try:
+                weight = float(entry.get("weight") or 0)
+            except (TypeError, ValueError):
+                weight = 0.0
+            target = decay_sources.setdefault(
+                str(source), {"weight": 0.0, "hosts": set(), "users": {}})
+            target["weight"] += weight
+            target["hosts"].add(host)
+            for user, uw in _table(entry.get("users")).items():
+                try:
+                    user_weight = float(uw or 0)
+                except (TypeError, ValueError):
+                    continue
+                if user_weight > 0:
+                    target["users"][str(user)] = \
+                        target["users"].get(str(user), 0.0) + user_weight
+        successes = _table(ledger.get("successes"))
+        try:
+            success_total += int(successes.get("count") or 0)
+        except (TypeError, ValueError):
+            pass
+        for source, entry in _table(successes.get("by_source")).items():
+            if not isinstance(entry, dict):
+                continue
+            target = success_sources.setdefault(str(source), {
+                "count": 0, "first": None, "last": None, "hosts": set(),
+                "users": Counter()})
+            try:
+                target["count"] += int(entry.get("count") or 0)
+            except (TypeError, ValueError):
+                pass
+            first = entry.get("first")
+            last = entry.get("last")
+            if first and (target["first"] is None or first < target["first"]):
+                target["first"] = first
+            if last and (target["last"] is None or last > target["last"]):
+                target["last"] = last
+            target["hosts"].add(host)
+            for user, count in _table(entry.get("users")).items():
+                try:
+                    target["users"][str(user)] += int(count or 0)
+                except (TypeError, ValueError):
+                    continue
     ordered_users = dict(sorted(users.items(), key=lambda item: (
         -len(item[1]["hosts"]), -item[1]["total"], item[0]))[:ESTATE_MAX_USERS])
     shared_candidates = sorted(
@@ -549,6 +696,8 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
                                      bucket_minutes, activity_bucket_keys),
         "failures": _merged_failures(failures_by_user, failures_by_source),
         "edge": _merged_edge(edge_requests, edge_errors, edge_sources),
+        "failure_decay": _merged_failure_decay(decay_users, decay_sources),
+        "successes": _merged_successes(success_total, success_sources),
     }
     return sign_ledger(estate)
 
@@ -613,6 +762,59 @@ def _merged_failures(by_user: dict[str, dict[str, int]],
         "by_user": ordered_users,
         "by_source": ordered_sources,
     }
+
+
+def _merged_failure_decay(users_by_host: dict[str, dict[str, float]],
+                          sources: dict[str, dict]) -> dict:
+    ordered_users = {}
+    for user, hosts in sorted(users_by_host.items(), key=lambda item: (
+            -sum(item[1].values()), item[0]))[:ESTATE_MAX_FAILURE_USERS]:
+        ordered_users[user] = {host: round(weight, 2)
+                               for host, weight in hosts.items()}
+    ordered_sources = {}
+    for source, entry in sorted(
+            sources.items(), key=lambda item: (-item[1]["weight"], item[0])
+    )[:ESTATE_MAX_FAILURE_SOURCES]:
+        ordered_sources[source] = {
+            "weight": round(entry["weight"], 2),
+            "hosts": sorted(entry["hosts"])[:20],
+            "users": {user: round(weight, 2) for user, weight in sorted(
+                entry["users"].items(), key=lambda kv: (-kv[1], kv[0]))[:20]},
+        }
+    return {
+        "half_life_hours": FAILURE_DECAY_HALF_LIFE_HOURS,
+        "lookback_hours": FAILURE_DECAY_LOOKBACK_HOURS,
+        "users": ordered_users,
+        "sources": ordered_sources,
+    }
+
+
+def _merged_successes(total: int, sources: dict[str, dict]) -> dict:
+    ordered = {}
+    for source, entry in sorted(
+            sources.items(), key=lambda item: (-item[1]["count"], item[0])
+    )[:MAX_SUCCESS_SOURCES]:
+        ordered[source] = {
+            "count": int(entry["count"]),
+            "first": entry["first"],
+            "last": entry["last"],
+            "hosts": sorted(entry["hosts"])[:20],
+            "users": [user for user, _ in entry["users"].most_common(10)],
+        }
+    return {"count": int(total), "by_source": ordered}
+
+
+def adaptive_threshold(threshold: int, host_count: int) -> int:
+    """Scale the breadth threshold with estate size once it is large enough.
+
+    Below ADAPTIVE_THRESHOLD_MIN_HOSTS the operator's threshold is used
+    verbatim (small labs keep their exact semantics); above it, breadth must
+    exceed sqrt(hosts) so a 1,000-host estate uses the same FP budget as a
+    10-host one.
+    """
+    if int(host_count) < ADAPTIVE_THRESHOLD_MIN_HOSTS:
+        return threshold
+    return max(threshold, math.ceil(math.sqrt(int(host_count))))
 
 
 def _merged_edge(requests: int, errors: int, sources: dict[str, dict]) -> dict:
@@ -752,6 +954,7 @@ def findings(estate: dict, threshold: int = DEFAULT_THRESHOLD,
              max_identity_age_minutes: int = DEFAULT_MAX_IDENTITY_AGE_MINUTES) -> dict:
     """Correlate the estate ledger into cross-host findings."""
     threshold = max(2, min(int(threshold), 10000))
+    threshold = adaptive_threshold(threshold, len(estate.get("hosts") or {}))
     found = []
     users = _table(estate.get("users"))
     for user, entry in users.items():
@@ -1000,7 +1203,8 @@ def sync(inventory_path, out_dir, window_minutes: int = DEFAULT_WINDOW_MINUTES,
          max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
          role: str = "member", loop: bool = False,
          interval: int = 300, baseline=None,
-         max_identity_age_minutes: int = DEFAULT_MAX_IDENTITY_AGE_MINUTES) -> dict:
+         max_identity_age_minutes: int = DEFAULT_MAX_IDENTITY_AGE_MINUTES,
+         sign_key=None) -> dict:
     """Pull one ledger per host, merge, correlate and persist the snapshot."""
     from . import fleet
 
@@ -1047,13 +1251,17 @@ def sync(inventory_path, out_dir, window_minutes: int = DEFAULT_WINDOW_MINUTES,
         saved = save(out / "estate.json", estate)
         report = findings(estate, threshold=threshold, baseline=base,
                           max_identity_age_minutes=max_identity_age_minutes)
+        indicators = report.get("indicators") or {}
+        if sign_key:
+            from . import swarm as swarm_mod
+            indicators = swarm_mod.sign_indicators(indicators, sign_key)
+            report["indicators"] = indicators
         finding_path = out / "findings.json"
         finding_tmp = out / f"findings.json.{os.getpid()}.tmp"
         finding_tmp.write_text(
             json.dumps(report, indent=1, sort_keys=True) + "\n",
             encoding="utf-8")
         os.replace(finding_tmp, finding_path)
-        indicators = report.get("indicators") or {}
         indicator_path = out / "indicators.json"
         indicator_tmp = out / f"indicators.json.{os.getpid()}.tmp"
         indicator_tmp.write_text(

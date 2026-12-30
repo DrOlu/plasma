@@ -24,6 +24,9 @@ SCHEMA = 1
 MAX_ROWS = 5000
 DEFAULT_LIMIT = 50
 DEFAULT_LEASE_SECONDS = 60
+PRIORITY_SCORE = 8
+PRIORITY_PREFIXES = ("canary_", "chain_", "swarm_", "edge_swarm_", "edge_army_",
+                     "estate_spray", "estate_swarm")
 
 
 def _now() -> str:
@@ -90,19 +93,50 @@ def finding_id(finding: dict) -> str:
     ).hexdigest()[:16]
 
 
+def is_priority(finding: dict) -> bool:
+    """High-signal findings a flood must never push out of the queue."""
+    if not isinstance(finding, dict):
+        return False
+    try:
+        score = float(finding.get("score") or 0)
+    except (TypeError, ValueError):
+        score = 0.0
+    if score >= PRIORITY_SCORE:
+        return True
+    ftype = str(finding.get("type") or "")
+    return ftype.startswith(PRIORITY_PREFIXES)
+
+
+def _row_priority(row: dict) -> bool:
+    return bool(row.get("priority")) or is_priority(row.get("finding") or {})
+
+
 def _prune(rows: list[dict]) -> list[dict]:
-    """Bound the queue: keep the newest MAX_ROWS rows; acked ones go first."""
+    """Bound the queue, protecting priority findings under flood.
+
+    Drop order: low-priority acked (oldest) -> low-priority unacked (oldest)
+    -> priority acked -> priority unacked only as a last resort. A swarm
+    generating thousands of low-score rows cannot evict a canary trip or a
+    score-9 swarm finding.
+    """
     if len(rows) <= MAX_ROWS:
         return rows
     ordered = sorted(rows, key=lambda r: int(r.get("seq") or 0))
     excess = len(ordered) - MAX_ROWS
-    acked = [r for r in ordered if r.get("acked")][:excess]
-    drop = {id(r) for r in acked}
-    for row in ordered:
-        if len(drop) >= excess:
-            break
-        drop.add(id(row))
-    return [r for r in ordered if id(r) not in drop]
+
+    def drop_rank(row):
+        pri = 1 if _row_priority(row) else 0
+        acked = 1 if row.get("acked") else 0
+        return (pri, -acked, int(row.get("seq") or 0))
+
+    eviction = sorted(ordered, key=drop_rank)[:excess]
+    drop = {id(row) for row in eviction}
+    return [row for row in ordered if id(row) not in drop]
+
+
+def _coalesce_key(finding: dict) -> tuple:
+    return (str(finding.get("type") or ""), str(finding.get("key") or ""),
+            str(finding.get("host") or ""), str(finding.get("process") or ""))
 
 
 def ingest(root, findings, source: str = "watch") -> dict:
@@ -115,13 +149,40 @@ def ingest(root, findings, source: str = "watch") -> dict:
         data = _load(root)
         rows = data["rows"]
         seen = {r.get("id") for r in rows}
-        new_rows, ids, duplicates = [], [], 0
+        # Coalescing index for low-priority rows: an ongoing noisy source
+        # (many non-priority findings of the same shape) bumps one row's
+        # occurrence count instead of filling the queue.
+        coalesced_rows: dict[tuple, dict] = {}
+        for row in rows:
+            if row.get("acked"):
+                continue
+            finding = row.get("finding") or {}
+            if not _row_priority(row):
+                coalesced_rows.setdefault(_coalesce_key(finding), row)
+        new_rows, ids, duplicates, coalesced = [], [], 0, 0
         for finding in items:
             fid = finding_id(finding)
             if fid in seen:
                 duplicates += 1
                 continue
             seen.add(fid)
+            priority = is_priority(finding)
+            if not priority:
+                key = _coalesce_key(finding)
+                existing = coalesced_rows.get(key)
+                if existing is not None:
+                    existing["occurrences"] = int(
+                        existing.get("occurrences") or 1) + 1
+                    existing["last_occurrence_at"] = _now()
+                    if str(finding.get("detail") or "") != str(
+                            (existing.get("finding") or {}).get("detail") or ""):
+                        existing.setdefault("recent_details", [])
+                        existing["recent_details"] = (
+                            existing["recent_details"] + [
+                                str(finding.get("detail") or "")[:160]]
+                        )[-5:]
+                    coalesced += 1
+                    continue
             seq = int(data["next_seq"])
             data["next_seq"] = seq + 1
             row = {
@@ -130,17 +191,22 @@ def ingest(root, findings, source: str = "watch") -> dict:
                 "ingested_at": _now(),
                 "source": str(source),
                 "finding": finding,
+                "priority": priority,
+                "occurrences": 1,
                 "claims": {},
                 "acked": {},
                 "nacks": {},
             }
             new_rows.append(row)
             ids.append(fid)
-        if new_rows:
+            if not priority:
+                coalesced_rows[_coalesce_key(finding)] = row
+        if new_rows or coalesced:
             rows.extend(new_rows)
             data["rows"] = _prune(rows)
             _save(root, data)
-    return {"ingested": len(new_rows), "duplicates": duplicates, "ids": ids}
+    return {"ingested": len(new_rows), "duplicates": duplicates,
+            "coalesced": coalesced, "ids": ids}
 
 
 def _active_claim(row: dict, consumer: str, now: float) -> bool:

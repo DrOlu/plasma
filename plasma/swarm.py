@@ -21,8 +21,13 @@ Everything here stays lake-less:
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
 
 from .anomaly import BENIGN_SERVICE_PARENTS, _is_self
 from .profile import _basename, _parent, _row_time, cmd_shape
@@ -54,6 +59,51 @@ BRANCH_EXCLUDED_PARENTS = frozenset(BENIGN_SERVICE_PARENTS) | frozenset({
 # Identity rows that count as a failure across SMB/Kerberos/NTLM.
 FAILURE_IDS = frozenset({4625, 4771, 4776})
 
+# Second-wave host detectors (agent toolchain footprints).
+SPAWN_MIN_ROWS = 20
+SPAWN_WINDOW_SECONDS = 60
+RECON_MIN_VERBS = 5
+LOLBIN_MIN_IMAGES = 6
+BEACON_MIN_SAMPLES = 6
+BEACON_MAX_CV = 0.25
+BEACON_MIN_GAP_SECONDS = 5.0
+IDENTITY_BURST_CREATES = 3
+IDENTITY_BURST_GROUPS = 2
+IDENTITY_GROUP_IDS = frozenset({4728, 4732, 4756})
+
+RECON_VERBS = [
+    ("whoami", re.compile(r"(?i)\bwhoami(?:\.exe)?\b")),
+    ("ipconfig", re.compile(r"(?i)\bipconfig(?:\.exe)?\b")),
+    ("nltest", re.compile(r"(?i)\bnltest(?:\.exe)?\b")),
+    ("net_user", re.compile(r"(?i)\bnet1?(?:\.exe)?\s+user\b")),
+    ("net_group", re.compile(r"(?i)\bnet1?(?:\.exe)?\s+(?:local)?group\b")),
+    ("net_view", re.compile(r"(?i)\bnet1?(?:\.exe)?\s+(?:view|share)\b")),
+    ("systeminfo", re.compile(r"(?i)\bsysteminfo(?:\.exe)?\b")),
+    ("tasklist", re.compile(r"(?i)\btasklist(?:\.exe)?\b")),
+    ("query_user", re.compile(r"(?i)\bquery\s+user\b")),
+    ("dsquery", re.compile(r"(?i)\bdsquery(?:\.exe)?\b")),
+    ("get_ad", re.compile(r"(?i)\b(?:get-aduser|get-addomain|get-adcomputer|"
+                          r"get-adgroup|get-adgroupmember|get-adprincipalgroupmembership)\b")),
+    ("arp", re.compile(r"(?i)\barp(?:\.exe)?\s+-a\b")),
+    ("route", re.compile(r"(?i)\broute(?:\.exe)?\s+print\b")),
+    ("wmic", re.compile(r"(?i)\bwmic(?:\.exe)?\b")),
+    ("nslookup", re.compile(r"(?i)\bnslookup(?:\.exe)?\b")),
+    ("gpresult", re.compile(r"(?i)\bgpresult(?:\.exe)?\b")),
+    ("schtasks_query", re.compile(r"(?i)\bschtasks(?:\.exe)?\s+/query\b")),
+    ("sc_query", re.compile(r"(?i)\bsc(?:\.exe)?\s+query\b")),
+    ("reg_query", re.compile(r"(?i)\breg(?:\.exe)?\s+query\b")),
+]
+
+LOLBIN_IMAGES = frozenset({
+    "certutil.exe", "bitsadmin.exe", "curl.exe", "wget.exe", "mshta.exe",
+    "regsvr32.exe", "rundll32.exe", "wmic.exe", "schtasks.exe", "nltest.exe",
+    "net.exe", "net1.exe", "powershell.exe", "cmd.exe", "cscript.exe",
+    "wscript.exe", "msbuild.exe", "installutil.exe", "regasm.exe",
+    "regsvcs.exe", "at.exe", "sc.exe", "netsh.exe", "findstr.exe",
+    "robocopy.exe", "forfiles.exe", "esentutl.exe", "msiexec.exe",
+    "odbcconf.exe", "hh.exe", "msxsl.exe", "pcalua.exe",
+})
+
 # Estate thresholds (5-minute activity buckets from the estate ledger).
 ACTIVITY_BUCKET_MINUTES = 5
 ESTATE_BURST_FLOOR = 100
@@ -64,6 +114,9 @@ ESTATE_SPRAY_MIN_USERS = 5
 ESTATE_SPRAY_MIN_HOSTS = 3
 EDGE_FANOUT_MIN_HOSTS = 3
 EDGE_FANOUT_MIN_EVENTS = 25
+ESTATE_DECAY_USER_MIN_WEIGHT = 0.5
+ESTATE_SPRAY_SUCCESS_MIN_FAILS = 4
+ESTATE_SPRAY_SUCCESS_MIN_WEIGHT = 4.0
 
 MAX_FINDINGS = 50
 MAX_INDICATORS = 100
@@ -156,6 +209,20 @@ def _peak_window(entries, window_seconds, value_fn):
     return best
 
 
+def _max_window_count(entries, window_seconds):
+    """Peak row count in any sliding window over time-sorted (stamp, row)."""
+    left = 0
+    best = {"count": 0, "t0": None, "t1": None, "row": None}
+    for right, (stamp, row) in enumerate(entries):
+        while (stamp - entries[left][0]).total_seconds() > window_seconds:
+            left += 1
+        count = right - left + 1
+        if count > best["count"]:
+            best = {"count": count, "t0": entries[left][0], "t1": stamp,
+                    "row": row}
+    return best
+
+
 def _rows_with_time(rows: list[dict]):
     """Parseable, non-suppressed rows with a timestamp, sorted by time."""
     parsed = []
@@ -179,13 +246,18 @@ def scan_rows(rows: list[dict], host: str | None = None,
               short_window_minutes: int = SHORT_WINDOW_MINUTES) -> list[dict]:
     """Host-level swarm findings over parsed event rows.
 
-    Five deterministic behaviours, each a bounded sliding window per actor:
+    Ten deterministic behaviours, each a bounded sliding window per actor:
 
-    ``swarm_churn``      one image running many distinct command shapes
-    ``swarm_fanout``     one image contacting many distinct destinations
-    ``swarm_scan``       one image touching many distinct ports on many hosts
-    ``swarm_branching``  one parent spawning many distinct child images
-    ``swarm_spray_local`` many accounts failed in a short window
+    ``swarm_churn``         one image running many distinct command shapes
+    ``swarm_fanout``        one image contacting many distinct destinations
+    ``swarm_scan``          one image touching many distinct ports on many hosts
+    ``swarm_branching``     one parent spawning many distinct child images
+    ``swarm_spray_local``   many accounts failed in a short window
+    ``swarm_spawn_rate``    one parent spawning many children in a minute
+    ``swarm_recon``         many distinct recon verbs in a short window
+    ``swarm_lolbin_breadth`` many distinct dual-use binaries by one user
+    ``swarm_beacon``        regular callbacks to one destination
+    ``swarm_identity_burst`` account creations / privileged group adds
     """
     events = _rows_with_time(rows)
     window_s = max(1, int(window_minutes)) * 60
@@ -202,6 +274,16 @@ def scan_rows(rows: list[dict], host: str | None = None,
     branch_groups: dict[tuple, list] = defaultdict(list)
     # --- local spray: distinct failing accounts per (host, source) --------
     spray_groups: dict[tuple, list] = defaultdict(list)
+    # --- spawn rate: child process starts per (host, parent, ppid) --------
+    spawn_groups: dict[tuple, list] = defaultdict(list)
+    # --- recon: recon verb occurrences per host ----------------------------
+    recon_groups: dict[str, list] = defaultdict(list)
+    # --- lolbin breadth: (host, user) -> dual-use images ------------------
+    lolbin_groups: dict[tuple, list] = defaultdict(list)
+    # --- beacon: timestamps per (host, image, destination) ----------------
+    beacon_groups: dict[tuple, list] = defaultdict(list)
+    # --- identity burst: 4720 / group-add rows per host -------------------
+    identity_groups: dict[tuple, list] = defaultdict(list)
 
     for stamp, row in events:
         image = _image_of(row)
@@ -230,6 +312,28 @@ def scan_rows(rows: list[dict], host: str | None = None,
             if account:
                 source = str(row.get("dest_ip") or "").strip()
                 spray_groups[(host_key, source)].append((stamp, row, account))
+        kind = str(row.get("kind") or "").lower()
+        if parent and parent not in BRANCH_EXCLUDED_PARENTS and kind in (
+                "process", "alert", ""):
+            ppid = str(row.get("ppid") or "")
+            spawn_groups[(host_key, parent, ppid)].append((stamp, row))
+        cmdline = str(row.get("cmdline") or "")
+        if cmdline and not _is_self(image) and not _is_self(parent):
+            for verb_name, pattern in RECON_VERBS:
+                if pattern.search(cmdline):
+                    recon_groups[host_key].append((stamp, row, verb_name))
+        if image and kind in ("process", "alert", "") and \
+                image in LOLBIN_IMAGES:
+            user = str(row.get("user") or "").strip().lower()
+            lolbin_groups[(host_key, user)].append((stamp, row, image))
+        dest_ip = str(row.get("dest_ip") or "").strip()
+        if kind == "network" and image and dest_ip:
+            beacon_groups[(host_key, image, dest_ip)].append((stamp, row, dest_ip))
+        eid = _event_id(row)
+        if eid == 4720:
+            identity_groups[(host_key, "account_creation")].append((stamp, row))
+        elif eid in IDENTITY_GROUP_IDS:
+            identity_groups[(host_key, "privileged_group_add")].append((stamp, row))
 
     for (host_key, image), entries in churn_groups.items():
         if len(entries) < CHURN_MIN_ROWS:
@@ -383,6 +487,139 @@ def scan_rows(rows: list[dict], host: str | None = None,
                        + " — password spray"),
         })
 
+
+    # --- spawn rate: one parent starting many children in a minute --------
+    for (host_key, parent, ppid), entries in spawn_groups.items():
+        if len(entries) < SPAWN_MIN_ROWS:
+            continue
+        peak = _max_window_count(entries, SPAWN_WINDOW_SECONDS)
+        if peak["count"] < SPAWN_MIN_ROWS:
+            continue
+        row = peak["row"] or {}
+        findings.append({
+            "type": "swarm_spawn_rate",
+            "key": f"spawn:{host_key}:{parent}:{ppid}",
+            "score": 7,
+            "host": host_key or None,
+            "parent": parent,
+            "ppid": ppid or None,
+            "user": str(row.get("user") or "") or None,
+            "spawns": peak["count"],
+            "window_seconds": SPAWN_WINDOW_SECONDS,
+            "from": _iso(peak["t0"]),
+            "to": _iso(peak["t1"]),
+            "detail": (f"{parent} started {peak['count']} child processes in "
+                       f"{SPAWN_WINDOW_SECONDS}s on {host_key or 'host'} — "
+                       "agent loop spawn rate"),
+        })
+
+    # --- recon: distinct recon verbs in a short window --------------------
+    for host_key, entries in recon_groups.items():
+        if len(entries) < RECON_MIN_VERBS:
+            continue
+        peak = _peak_window(entries, short_s, lambda item: item[2])
+        if peak.distinct < RECON_MIN_VERBS:
+            continue
+        findings.append({
+            "type": "swarm_recon",
+            "key": f"recon:{host_key}",
+            "score": 7,
+            "host": host_key or None,
+            "verbs": sorted(peak.values),
+            "distinct_verbs": peak.distinct,
+            "rows": peak.count,
+            "window_minutes": int(short_window_minutes),
+            "from": _iso(peak.t0),
+            "to": _iso(peak.t1),
+            "detail": (f"{peak.distinct} distinct recon verbs in "
+                       f"{int(short_window_minutes)} min on "
+                       f"{host_key or 'host'} — enumeration phase"),
+        })
+
+    # --- lolbin breadth: distinct dual-use binaries by one user/host ------
+    for (host_key, user), entries in lolbin_groups.items():
+        if len(entries) < LOLBIN_MIN_IMAGES:
+            continue
+        peak = _peak_window(entries, window_s, lambda item: item[2])
+        if peak.distinct < LOLBIN_MIN_IMAGES:
+            continue
+        findings.append({
+            "type": "swarm_lolbin_breadth",
+            "key": f"lolbin:{host_key}:{user or '-'}",
+            "score": 8,
+            "host": host_key or None,
+            "user": user or None,
+            "distinct_images": peak.distinct,
+            "rows": peak.count,
+            "window_minutes": int(window_minutes),
+            "from": _iso(peak.t0),
+            "to": _iso(peak.t1),
+            "images": sorted(peak.values),
+            "detail": (f"{peak.distinct} distinct LOLBin images in "
+                       f"{int(window_minutes)} min on {host_key or 'host'}"
+                       + (f" by {user}" if user else "")
+                       + " — toolchain breadth"),
+        })
+
+    # --- beacon: regular callbacks to one destination ---------------------
+    for (host_key, image, dest_ip), entries in beacon_groups.items():
+        stamps = [stamp for stamp, _row, _dest in entries]
+        if len(stamps) < BEACON_MIN_SAMPLES:
+            continue
+        gaps = [(stamps[index + 1] - stamps[index]).total_seconds()
+                for index in range(len(stamps) - 1)]
+        gaps = [gap for gap in gaps if gap > 0]
+        if len(gaps) < BEACON_MIN_SAMPLES - 1:
+            continue
+        mean = sum(gaps) / len(gaps)
+        if mean < BEACON_MIN_GAP_SECONDS:
+            continue
+        variance = sum((gap - mean) ** 2 for gap in gaps) / len(gaps)
+        cv = (variance ** 0.5) / mean
+        if cv > BEACON_MAX_CV:
+            continue
+        findings.append({
+            "type": "swarm_beacon",
+            "key": f"beacon:{host_key}:{image}:{dest_ip}",
+            "score": 7,
+            "host": host_key or None,
+            "process": image,
+            "dest_ip": dest_ip,
+            "samples": len(stamps),
+            "mean_gap_seconds": round(mean, 1),
+            "cv": round(cv, 3),
+            "from": _iso(stamps[0]),
+            "to": _iso(stamps[-1]),
+            "detail": (f"{image} called {dest_ip} {len(stamps)} times with "
+                       f"near-constant {mean:.0f}s intervals (cv={cv:.2f}) — "
+                       "beaconing"),
+        })
+
+    # --- identity burst: account creations / privileged group adds --------
+    for (host_key, burst_kind), entries in identity_groups.items():
+        threshold = (IDENTITY_BURST_CREATES
+                     if burst_kind == "account_creation"
+                     else IDENTITY_BURST_GROUPS)
+        if len(entries) < threshold:
+            continue
+        peak = _max_window_count(entries, window_s)
+        if peak["count"] < threshold:
+            continue
+        findings.append({
+            "type": "swarm_identity_burst",
+            "key": f"identity:{host_key}:{burst_kind}",
+            "score": 8,
+            "host": host_key or None,
+            "burst": burst_kind,
+            "count": peak["count"],
+            "window_minutes": int(window_minutes),
+            "from": _iso(peak["t0"]),
+            "to": _iso(peak["t1"]),
+            "detail": (f"{peak['count']} {burst_kind.replace('_', ' ')} "
+                       f"events in {int(window_minutes)} min on "
+                       f"{host_key or 'host'} — identity churn"),
+        })
+
     findings.sort(key=lambda item: (-item["score"], item["type"], item["key"]))
     return findings[:MAX_FINDINGS]
 
@@ -411,6 +648,13 @@ def scan_store(events_path, max_rows: int = 5000,
 # ---------------------------------------------------------------------------
 # estate-level swarm intelligence (over the merged ledger only)
 # ---------------------------------------------------------------------------
+
+def _to_float(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
 
 def _median(values: list[float]) -> float:
     if not values:
@@ -583,6 +827,82 @@ def estate_findings(estate: dict) -> list[dict]:
                            "low-and-slow credential probing"),
             })
 
+    # Slow distributed spray: decayed failure memory (half-life 6h, 24h
+    # lookback) catches a spray that never fills a single 60-minute window.
+    decay = estate.get("failure_decay") if isinstance(
+        estate.get("failure_decay"), dict) else {}
+    decay_sources = decay.get("sources") if isinstance(
+        decay.get("sources"), dict) else {}
+    for source, info in decay_sources.items():
+        if not isinstance(info, dict):
+            continue
+        users_map = info.get("users") if isinstance(
+            info.get("users"), dict) else {}
+        active_users = [user for user, weight in users_map.items()
+                        if _to_float(weight) >= ESTATE_DECAY_USER_MIN_WEIGHT]
+        hosts = [str(h) for h in (info.get("hosts") or []) if h]
+        weight = _to_float(info.get("weight"))
+        if len(active_users) >= ESTATE_SPRAY_MIN_USERS or \
+                len(hosts) >= ESTATE_SPRAY_MIN_HOSTS:
+            found.append({
+                "type": "estate_spray_swarm_slow",
+                "key": f"source:{source}",
+                "score": 8,
+                "source": str(source),
+                "weight": round(weight, 2),
+                "users": sorted(active_users)[:10],
+                "hosts": hosts[:10],
+                "host_count": len(hosts),
+                "half_life_hours": decay.get("half_life_hours"),
+                "detail": (f"source {source} carries {weight:.1f} decayed "
+                           f"failure weight across {len(active_users)} "
+                           f"account(s) on {len(hosts)} host(s) "
+                           f"(half-life {decay.get('half_life_hours')}h) — "
+                           "slow distributed spray"),
+            })
+
+    # Spray success: failures from a source followed by a success from that
+    # same source inside the window.
+    successes = estate.get("successes") if isinstance(
+        estate.get("successes"), dict) else {}
+    success_sources = successes.get("by_source") if isinstance(
+        successes.get("by_source"), dict) else {}
+    for source, info in success_sources.items():
+        if not isinstance(info, dict):
+            continue
+        try:
+            ok_count = int(info.get("count") or 0)
+        except (TypeError, ValueError):
+            ok_count = 0
+        if ok_count <= 0:
+            continue
+        fail_info = by_source.get(source) if isinstance(by_source, dict) else None
+        try:
+            fail_count = int((fail_info or {}).get("count") or 0) \
+                if isinstance(fail_info, dict) else 0
+        except (TypeError, ValueError):
+            fail_count = 0
+        decay_info = decay_sources.get(source) if isinstance(
+            decay_sources, dict) else None
+        decay_weight = _to_float((decay_info or {}).get("weight")) \
+            if isinstance(decay_info, dict) else 0.0
+        if fail_count >= ESTATE_SPRAY_SUCCESS_MIN_FAILS or \
+                decay_weight >= ESTATE_SPRAY_SUCCESS_MIN_WEIGHT:
+            found.append({
+                "type": "estate_spray_success",
+                "key": f"source:{source}",
+                "score": 9,
+                "source": str(source),
+                "failures": fail_count,
+                "failure_weight": round(decay_weight, 2),
+                "successes": ok_count,
+                "users": [str(u) for u in (info.get("users") or [])][:5],
+                "hosts": [str(h) for h in (info.get("hosts") or [])][:5],
+                "detail": (f"source {source} failed logons ({fail_count} in "
+                           f"window, {decay_weight:.1f} decayed weight) and "
+                           f"then succeeded {ok_count} time(s) — spray success"),
+            })
+
     edge = estate.get("edge") if isinstance(estate.get("edge"), dict) else {}
     edge_sources = edge.get("sources") if isinstance(edge.get("sources"), dict) else {}
     for source, info in edge_sources.items():
@@ -700,3 +1020,73 @@ def summary(rows: list[dict] | None = None, findings: list[dict] | None = None) 
     return {"count": len(findings or []), "by_type": dict(counts),
             "top_score": max((f.get("score") or 0 for f in (findings or [])),
                              default=0)}
+
+
+# ---------------------------------------------------------------------------
+# signed indicator bundles
+# ---------------------------------------------------------------------------
+
+def _indicator_bytes(doc: dict) -> bytes:
+    body = {key: value for key, value in doc.items() if key != "signature"}
+    return json.dumps(body, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode("utf-8")
+
+
+def sign_indicators(doc: dict, private_key_path) -> dict:
+    """Return a copy of the indicators document signed with Ed25519."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+
+    key = serialization.load_pem_private_key(
+        Path(private_key_path).read_bytes(), password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise TypeError("indicator signing key must be Ed25519")
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    key_id = hashlib.sha256(public).hexdigest()[:16]
+    body = {k: v for k, v in doc.items() if k != "signature"}
+    signature = key.sign(_indicator_bytes(body))
+    signed = dict(body)
+    signed["signature"] = {
+        "alg": "ed25519",
+        "key_id": key_id,
+        "sig": base64.b64encode(signature).decode("ascii"),
+    }
+    return signed
+
+
+def verify_indicators(doc: dict, public_key_path) -> dict:
+    """Verify an indicators bundle's Ed25519 signature against a public key."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PublicKey,
+    )
+
+    if not isinstance(doc, dict):
+        return {"ok": False, "error": "indicators must be an object"}
+    signature = doc.get("signature")
+    if not isinstance(signature, dict) or not signature.get("sig"):
+        return {"ok": False, "error": "indicators carry no signature"}
+    if signature.get("alg") != "ed25519":
+        return {"ok": False, "error": "unsupported signature algorithm"}
+    try:
+        public = serialization.load_pem_public_key(
+            Path(public_key_path).read_bytes())
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "error": f"cannot read public key: {exc}"}
+    if not isinstance(public, Ed25519PublicKey):
+        return {"ok": False, "error": "verification key must be Ed25519"}
+    raw = public.public_bytes(serialization.Encoding.Raw,
+                              serialization.PublicFormat.Raw)
+    key_id = hashlib.sha256(raw).hexdigest()[:16]
+    if signature.get("key_id") and signature["key_id"] != key_id:
+        return {"ok": False, "error": "key id mismatch", "key_id": key_id}
+    try:
+        raw_sig = base64.b64decode(str(signature["sig"]))
+        public.verify(raw_sig, _indicator_bytes(doc))
+    except Exception:  # noqa: BLE001 - any verification failure is invalid
+        return {"ok": False, "error": "signature does not verify",
+                "key_id": key_id}
+    return {"ok": True, "key_id": key_id}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.36.0 — 2026-12-30
+
+- **Edge.** `plasma edge follow` incremental byte-offset streaming into a bounded rolling window with a HyperLogLog distinct-source sketch (`plasma/sketch.py`); `edge_army_signature`, `edge_swarm_single_shot`, `edge_swarm_subnet`; trusted-proxy X-Forwarded-For resolution (`edge.trusted_proxies`, `--trusted-proxy`); `plasma edge blocklist list|add|remove|export|expire` with TTL, allowlist and /8 guards and cidr/nginx/iis/json exports.
+- **Containment.** Automatic actions carry an `auto_undo_minutes` lease; `enforce expire [--apply]` + `enforce renew`; `max_per_type_per_hour` caps; blocklist allowlist guard; Ed25519-signed indicators (`swarm indicators --sign-key/--verify-key`, `estate sync --sign-key`) and `enforce run --indicators [--indicators-key]`.
+- **Identity.** `failure_decay` (24h lookback, 6h half-life) → `estate_spray_swarm_slow`; `successes` by source → `estate_spray_success`; adaptive breadth threshold (sqrt scaling from 36 hosts); canary SPN honeytoken (`canary.spns` → `canary_spn_ticketed`).
+- **Host.** `swarm_spawn_rate`, `swarm_recon`, `swarm_lolbin_breadth`, `swarm_beacon`, `swarm_identity_burst`.
+- **Resilience/perf.** Inbox low-score coalescing (`occurrences`) and priority eviction; sweep cap 60 priority-first + `sweep_truncated`; hash-chained `watch-heartbeat.json` + `plasma watch heartbeat` + posture gap; one tail read per sweep for chain/swarm/edge; incremental `watch-swarm-window.json`; HyperLogLog sketches.
+- **Eval/CLI/docs.** `plasma eval swarm` 17 scenarios (7 new); new CLI commands/options and help entries; docs/swarm-defense.md, cli.md, index, website, PDF addenda.
+- **Tests.** 40 new tests in `tests/test_army.py`; 1223 collected; full suite, ruff and bandit (0 medium/high) pass.
 ## 1.35.1 — 2026-12-30
 
 - **Live-estate calibration (found validating 1.35.0 on WS1/WS2).** `swarm_churn` excludes Windows service/COM containers (`svchost.exe`, `dllhost.exe`, `wmiprvse.exe`) and `swarm_branching` excludes service/explorer parents (`BENIGN_SERVICE_PARENTS` + `explorer.exe`, `taskhostw.exe`, `lsass.exe`, `csrss.exe`, `smss.exe`, `wininit.exe`, `winlogon.exe`, `runtimebroker.exe`) — a freshly booted host scanned clean instead of flagging svchost/service-host activity.

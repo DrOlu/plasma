@@ -215,3 +215,111 @@ running entirely in its own sandbox against a target app never touches a
 Plasma-instrumented host until it lands. Within that boundary the detectors,
 deception, containment and posture above are all deterministic, on-device and
 reversible — no lake, no cloud, no kernel driver.
+
+## Armies at scale (1.36.0)
+
+### Edge: stream, signatures, trusted proxies, expiring blocklist
+
+- **`plasma edge follow LOG --root <root>`** streams only new bytes appended to
+  a log (byte offset + head hash in `edge-follow-state.json`) into a bounded
+  rolling window (10 min, 10,000 rows; distinct sources estimated with a
+  256-byte HyperLogLog sketch from `plasma/sketch.py`) and runs the full edge
+  detector set over it. `--loop --interval` runs as a daemon; findings go to
+  the inbox unless `--no-ingest`. A rotated/truncated log resets the window.
+- **New army detectors** (also run by `edge scan` and `watch`):
+  - `edge_army_signature` — ≥ 6 distinct sources follow the same 3-path
+    sequence in the window (paths normalised: no query, digits → `#`), the
+    shared tooling fingerprint of a bot army.
+  - `edge_swarm_single_shot` — ≥ 25 distinct sources each making 1–2 4xx
+    requests (top target path named): distributed one-shot probing.
+  - `edge_swarm_subnet` — ≥ 10 distinct error sources inside one /24.
+- **X-Forwarded-For with trusted proxies.** `X-Forwarded-For` (JSON records)
+  is honoured only when the peer is in `edge.trusted_proxies` (config or
+  `--trusted-proxy`); the effective client becomes `src_ip`, the proxy stays
+  as `peer_ip`. A public caller cannot spoof its attribution, and a CDN peer
+  is not blocked in place of the bot behind it.
+- **Expiring blocklist — `plasma edge blocklist list|add|remove|export|expire`.**
+  IP/CIDR entries with a TTL (default 60 min), refusing invalid values,
+  prefixes wider than /8 and anything overlapping `blocklist.allowlist`.
+  Exports `cidr`, `nginx` (`deny` lines), IIS `ipSecurity` XML or JSON.
+  `enforce` adds automatic `block_ip` targets here and removes them when an
+  auto-undo fires.
+
+### Containment leases, caps and propagation
+
+- **Auto-undo lease.** Automatic actions carry a lease
+  (`enforcement.auto_undo_minutes`, default 60). `plasma enforce expire`
+  (dry-run) lists expired leases; `--apply` undoes each through the actuate
+  undo dry-run → plan → apply flow, removes its blocklist entry, and records
+  `auto_undo` in the journal. `plasma enforce renew --id N --minutes M` extends
+  a lease so an operator can keep containment longer. Kill switch still applies.
+- **Per-type hourly caps.** `enforcement.max_per_type_per_hour` (defaults
+  `block_ip: 20`, `kill_process: 10`) counts applied actions from the journal
+  for the last hour; a flood of findings cannot fill the firewall or kill table.
+  `block_ip` targets overlapping the blocklist allowlist are denied before
+  execution.
+- **Signed indicators.** `plasma swarm indicators --findings F --sign-key
+  private.pem` signs the bundle with Ed25519; `--verify-key` verifies an input;
+  `estate sync --sign-key` signs `indicators.json`.
+  `plasma enforce run --indicators indicators.json --indicators-key pub.pem`
+  verifies (signed bundles are refused without the key) and turns sources into
+  `block_ip` and users into `disable_user` proposals under the local policy —
+  approval-gated unless an `auto_approve_findings` rule allows them.
+
+### Identity: slow spray, spray success, adaptive thresholds, SPN honeytoken
+
+- **Decayed failure memory.** Each host ledger carries `failure_decay`: weights
+  of failed logons over a 24-hour lookback, halving every 6 hours, top-K users
+  and sources only (counts, no events). The merge reports
+  `estate_spray_swarm_slow` when a source's decayed weight spans ≥ 5 accounts
+  or ≥ 3 hosts — a low-and-slow spray spread over hours never captured by one
+  60-minute window.
+- **Spray success.** Ledgers carry `successes` by source; when a source with
+  ≥ 4 in-window failures (or ≥ 4.0 decayed weight) also succeeds in the window,
+  `estate_spray_success` fires at score 9.
+- **Adaptive breadth.** From 36 hosts upward the breadth threshold scales to
+  `max(threshold, ceil(sqrt(hosts)))`, so large estates keep the same
+  false-positive budget.
+- **Canary SPN.** Configure `canary.spns` (e.g. `MSSQLSvc/svc-sql.corp.local:1433`).
+  Any 4769 service-ticket row naming that SPN fires `canary_spn_ticketed`
+  (score 10, once per ticket) — a Kerberoasting honeytoken.
+
+### On-host: agent toolchain footprints
+
+Five additional detectors in `plasma swarm scan`:
+
+| Finding | Shape | Threshold | Score |
+|---|---|---|---|
+| `swarm_spawn_rate` | one parent (ppid-aware) starting children | ≥ 20 starts in 60 s | 7 |
+| `swarm_recon` | distinct recon verbs in command lines | ≥ 5 in 5 min | 7 |
+| `swarm_lolbin_breadth` | distinct dual-use binaries by one user/host | ≥ 6 in 10 min | 8 |
+| `swarm_beacon` | regular callbacks to one destination | ≥ 6 samples, cv ≤ 0.25, mean gap ≥ 5 s | 7 |
+| `swarm_identity_burst` | account creations / privileged group adds | ≥ 3 × 4720 or ≥ 2 × 4728/4732/4756 in 10 min | 8 |
+
+Service/COM containers, service/explorer parents and Plasma's own process tree
+remain excluded; the live WS1/WS2 stores stayed clean.
+
+### Defender resilience and performance
+
+- **Flood priority.** Low-score findings (score < 8, non-priority types) coalesce
+  into one inbox row with an `occurrences` count instead of filling the queue.
+  Eviction drops low-priority acked rows, then low-priority unacked rows, before
+  any priority row (score ≥ 8, canary, chain, swarm, edge-swarm, estate-spray).
+  `watch` caps a sweep at 60 priority-first findings and adds `sweep_truncated`.
+- **Heartbeat.** Every sweep writes a hash-chained `watch-heartbeat.json`;
+  `plasma watch heartbeat [--write]` verifies presence, freshness (30 min
+  default) and the digest chain, and `posture` reports it as a gap if missing,
+  stale or tampered.
+- **One tail read per sweep.** Chain, swarm and edge share the rows loaded
+  once for the chain scan. Swarm/edge keep an incremental window
+  (`watch-swarm-window.json`): only new bytes are parsed into a bounded
+  retention window; a rotated/rewritten store resets it.
+- **Sketch cardinality.** `plasma/sketch.py` provides a fixed-size
+  HyperLogLog (p=8, 256 bytes, mergeable) for distinct counts that would
+  otherwise grow with an attack.
+
+### New purple-team scenarios
+
+`plasma eval swarm` is now 17 deterministic offline scenarios, adding
+`host_agent_toolkit`, `army_wave_edge`, `slow_spray`, `xff_and_blocklist`,
+`auto_undo_lease`, `flood_priority` and `signed_indicators` to the original ten.

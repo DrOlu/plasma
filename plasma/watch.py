@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import socket
 import time
 from pathlib import Path
 
@@ -22,7 +23,14 @@ ALERTS_DIR = Path(r"C:\Program Files\Whids\Logs\Alerts")
 ALERT_OFFSETS_FILE = "watch-alert-offsets.json"
 CANARY_ACCOUNT_STATE = "watch-canary-accounts-state.json"
 SWARM_STATE_FILE = "watch-swarm-state.json"
+SWARM_WINDOW_FILE = "watch-swarm-window.json"
+SWARM_RETENTION_SECONDS = 1800
+SWARM_WINDOW_MAX_ROWS = 5000
+CANARY_SPN_STATE = "watch-canary-spns-state.json"
 MAX_SWARM_STATE = 400
+MAX_SWEEP_FINDINGS = 60
+HEARTBEAT_FILE = "watch-heartbeat.json"
+HEARTBEAT_MAX_AGE_MINUTES = 30
 HIGH_CRITICALITY = 8.0
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@$-]{0,63}$")
 
@@ -211,11 +219,20 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
 
     # 4. chain stories over the events tail (deterministic sequences —
     #    "this happened, then this": phish spawn, brute-force-success, ...)
+    tail_rows = None
+    chain_store = None
     try:
         from . import chain as chain_mod
+        from .query import _load_rows
         store = root / "data" / "events.jsonl"
+        if not store.exists():
+            store = _events_path(root)
         if store.exists():
-            cres = chain_mod.scan_store(store)
+            chain_store = store
+            # One full tail read per sweep: chain, swarm and edge all share
+            # these rows (swarm/edge also keep an incremental window state).
+            tail_rows = _load_rows(store, max_rows=chain_mod.DEFAULT_MAX_ROWS)
+            cres = {"findings": chain_mod.scan(tail_rows)}
             # Chain findings are stateless over the event tail: without a
             # last-fired signature, watch re-reports the same story every
             # sweep until it ages out. Track one signature per chain type
@@ -254,8 +271,14 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
 
     # 4b. swarm-shaped host behaviour (churn, fanout, scan, branching,
     #     local spray) and edge probing (enumeration, login, exploit).
+    #     Incremental: only new store bytes are parsed each sweep, into a
+    #     bounded rolling window seeded from the single tail read above.
     try:
-        findings.extend(_swarm_findings(root))
+        seed = None
+        if tail_rows is not None and chain_store is not None and \
+                Path(chain_store).resolve() == Path(_events_path(root)).resolve():
+            seed = tail_rows
+        findings.extend(_swarm_findings(root, seed_rows=seed))
     except Exception as exc:  # noqa: BLE001 — collector failures are data
         findings.append({"type": "swarm_scan_error", "score": 5,
                          "detail": str(exc)[:160]})
@@ -292,6 +315,16 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
         findings.append({"type": "canary_account_scan_error", "score": 5,
                          "detail": str(exc)[:160]})
 
+    # 5d. canary SPN honeytoken — a Kerberos service ticket (4769) for a
+    #     configured canary SPN is a near-certain Kerberoasting harness.
+    try:
+        spns = _configured_canary_spns(root)
+        if spns:
+            findings.extend(_canary_spn_findings(root, spns, tail_rows))
+    except Exception as exc:  # noqa: BLE001 — collector failures are data
+        findings.append({"type": "canary_spn_scan_error", "score": 5,
+                         "detail": str(exc)[:160]})
+
     # 6. critical-file integrity — configurable FIM baseline.
     try:
         from . import fim as fim_mod
@@ -305,6 +338,7 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
         findings.append({"type": "fim_scan_error", "score": 5,
                          "detail": str(exc)[:160]})
 
+    findings = _cap_findings(findings)
     top = max((f["score"] for f in findings), default=0)
     # Findings also land in the durable inbox so an agent loop can pull
     # them with a cursor instead of re-scanning the store.
@@ -313,10 +347,36 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
         inbox_mod.ingest(root, findings, source="watch")
     except OSError:
         pass
-    return {"info": info, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "health": hv["status"], "findings": findings, "top_score": top,
-            "verdict": ("clean" if top == 0 else
-                        "investigate" if top < 8 else "act now")}
+    result = {"info": info, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "health": hv["status"], "findings": findings, "top_score": top,
+              "verdict": ("clean" if top == 0 else
+                          "investigate" if top < 8 else "act now")}
+    try:
+        write_heartbeat(root, result)
+    except OSError:
+        pass
+    return result
+
+
+def _cap_findings(findings: list[dict]) -> list[dict]:
+    """Bound one sweep's findings under flood: priority items are kept first."""
+    if len(findings) <= MAX_SWEEP_FINDINGS:
+        return findings
+    from .inbox import is_priority
+    ordered = sorted(findings, key=lambda item: (
+        -(item.get("score") or 0), str(item.get("type") or "")))
+    priority = [item for item in ordered if is_priority(item)]
+    rest = [item for item in ordered if not is_priority(item)]
+    kept = priority[:MAX_SWEEP_FINDINGS]
+    room = max(0, MAX_SWEEP_FINDINGS - len(kept))
+    kept.extend(rest[:room])
+    dropped = max(0, len(priority) - MAX_SWEEP_FINDINGS) + \
+        max(0, len(rest) - room)
+    if dropped:
+        kept.append({"type": "sweep_truncated", "score": 4,
+                     "detail": (f"{dropped} lower-score findings coalesced "
+                                "by flood cap")})
+    return kept
 
 
 def _swarm_sig(finding: dict) -> str:
@@ -331,8 +391,130 @@ def _swarm_sig(finding: dict) -> str:
     return "|".join(str(part) for part in parts if part is not None)
 
 
-def _swarm_findings(root) -> list[dict]:
-    """Swarm-shaped host behaviour and edge probing over the events tail.
+def _compact_event(row: dict) -> dict:
+    """The fields swarm/edge detectors need, bounded (window state stays small)."""
+    keep = ("ts", "host", "kind", "event_id", "process", "image", "parent",
+            "user", "pid", "ppid", "dest_ip", "dest_port", "status", "src_ip",
+            "path", "method", "user_agent", "suppressed", "registry_path",
+            "file_path", "score", "dns_query")
+    out = {key: row[key] for key in keep if key in row}
+    if "cmdline" in row:
+        out["cmdline"] = str(row.get("cmdline") or "")[:400]
+    if "description" in row:
+        out["description"] = str(row.get("description") or "")[:300]
+    return out
+
+
+def _incremental_rows(root, store, seed_rows=None) -> list[dict]:
+    """Rolling swarm/edge window built from only the NEW bytes of the store.
+
+    State lives in <root>/watch-swarm-window.json: byte offset, head hash
+    and the compact rows inside SWARM_RETENTION_SECONDS. A truncated or
+    rewritten store resets the window; a first sweep is seeded from the
+    single tail read the sweep already made for chains.
+    """
+    from .profile import _row_time
+
+    root = Path(root)
+    store = Path(store)
+    try:
+        size = store.stat().st_size
+    except OSError:
+        return []
+    state_path = root / SWARM_WINDOW_FILE
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8-sig"))
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, json.JSONDecodeError, ValueError):
+        state = {}
+    offset_new = None
+    head_new = ""
+    changed = False
+    rows: list[dict] = []
+    valid = (state.get("store") == str(store)
+             and isinstance(state.get("rows"), list)
+             and isinstance(state.get("offset"), int))
+    consumed = 0
+    if valid:
+        offset = int(state.get("offset") or 0)
+        head_ok = bool(state.get("head")) and \
+            state.get("head") == _head_token(store, min(offset, 512))
+        if offset <= size and (head_ok or offset == 0):
+            rows = [row for row in state["rows"] if isinstance(row, dict)]
+            if size > offset:
+                try:
+                    with store.open("rb") as fh:
+                        fh.seek(offset)
+                        blob = fh.read(min(size - offset, 8 << 20))
+                except OSError:
+                    blob = b""
+                cut = blob.rfind(b"\n")
+                consumed = offset
+                if cut >= 0:
+                    consumed = offset + cut + 1
+                    for line in blob[:cut + 1].decode(
+                            "utf-8", "replace").splitlines():
+                        line = line.strip()
+                        if not line.startswith("{"):
+                            continue
+                        try:
+                            obj = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(obj, dict):
+                            rows.append(_compact_event(obj))
+                offset_new = consumed
+                head_new = _head_token(store, min(consumed, 512))
+                changed = bool(consumed != offset)
+            else:
+                offset_new = offset
+                head_new = state.get("head") or ""
+        else:
+            valid = False
+    if not valid:
+        if seed_rows is None:
+            try:
+                from .query import _load_rows
+                seed_rows = _load_rows(store, max_rows=SWARM_WINDOW_MAX_ROWS)
+            except Exception:  # noqa: BLE001 - fall back to empty seed
+                seed_rows = []
+        rows = [_compact_event(row) for row in (seed_rows or [])
+                if isinstance(row, dict)]
+        offset_new = size
+        head_new = _head_token(store, min(size, 512))
+        changed = True
+    parsed = []
+    for row in rows:
+        stamp = _row_time(row)
+        if stamp is not None:
+            parsed.append((stamp, row))
+    parsed.sort(key=lambda item: str(item[1].get("ts") or ""))
+    if parsed:
+        newest = parsed[-1][0]
+        cutoff = newest.timestamp() - SWARM_RETENTION_SECONDS
+        kept = [row for stamp, row in parsed if stamp.timestamp() >= cutoff]
+        kept = kept[-SWARM_WINDOW_MAX_ROWS:]
+    else:
+        kept = []
+    if len(kept) != len(rows):
+        changed = True
+    if changed or offset_new is None:
+        try:
+            state_path.write_text(json.dumps({
+                "schema": 1, "store": str(store),
+                "offset": int(offset_new if offset_new is not None else size),
+                "head": head_new or _head_token(store, min(size, 512)),
+                "rows": kept,
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            }, separators=(",", ":")) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+    return kept
+
+
+def _swarm_findings(root, seed_rows=None) -> list[dict]:
+    """Swarm-shaped host behaviour and edge probing over the window.
 
     Each finding is reported once per distinct peak window so a long burst
     does not re-alert every sweep; the dedupe table is bounded.
@@ -343,6 +525,11 @@ def _swarm_findings(root) -> list[dict]:
     store = _events_path(root)
     if not Path(store).exists():
         return []
+    rows = _incremental_rows(root, Path(store), seed_rows=seed_rows)
+    http_rows = [row for row in rows
+                 if str(row.get("kind") or "").lower() in ("http", "edge")]
+    results = ({"findings": swarm_mod.scan_rows(rows)},
+               {"findings": edge_mod.probe_findings(http_rows)})
     state_path = Path(root) / SWARM_STATE_FILE
     try:
         state = json.loads(state_path.read_text(encoding="utf-8-sig"))
@@ -352,7 +539,7 @@ def _swarm_findings(root) -> list[dict]:
         state = {}
     new_state = dict(state)
     out: list[dict] = []
-    for result in (swarm_mod.scan_store(store), edge_mod.scan_store(store)):
+    for result in results:
         for finding in result.get("findings") or []:
             key = f"{finding.get('type')}:{finding.get('key')}"
             sig = _swarm_sig(finding)
@@ -366,7 +553,8 @@ def _swarm_findings(root) -> list[dict]:
             }
             for field in ("host", "pid", "user", "process", "parent",
                           "src_ip", "source", "dest_ip", "dest_host",
-                          "user_agent", "users", "window_minutes", "from", "to"):
+                          "user_agent", "users", "window_minutes", "from", "to",
+                          "subnet", "signature", "paths", "burst"):
                 if finding.get(field) not in (None, "", []):
                     entry[field] = finding[field]
             out.append(entry)
@@ -379,6 +567,135 @@ def _swarm_findings(root) -> list[dict]:
         except OSError:
             pass
     return out
+
+
+def _configured_canary_spns(root) -> list[str]:
+    """Canary SPNs from config: canary.spns (list of service principal names)."""
+    cfg = agentstate.read_json(Path(root) / "config.json", {}) or {}
+    if not isinstance(cfg, dict):
+        return []
+    block = cfg.get("canary") if isinstance(cfg.get("canary"), dict) else {}
+    values = block.get("spns")
+    if values is None:
+        values = cfg.get("canary_spns")
+    if not isinstance(values, (list, tuple)):
+        return []
+    out: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if 3 <= len(text) <= 200 and text.lower() not in [
+                item.lower() for item in out]:
+            out.append(text)
+    return out[:20]
+
+
+def _canary_spn_findings(root, spns, rows=None) -> list[dict]:
+    """Find 4769 service-ticket rows naming a configured canary SPN."""
+    if rows is None:
+        from .query import _load_rows
+        rows = _load_rows(_events_path(root), max_rows=5000)
+    lowered = [(spn, spn.lower()) for spn in spns]
+    state_path = Path(root) / CANARY_SPN_STATE
+    state = agentstate.read_json(state_path, {}) or {}
+    seen = set(state.get("seen") or []) if isinstance(state, dict) else set()
+    new_seen = set(seen)
+    found: list[dict] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            event_id = int(row.get("event_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if event_id != 4769:
+            continue
+        haystack = (str(row.get("service") or "") + " " +
+                    str(row.get("description") or "")).lower()
+        for spn, needle in lowered:
+            if needle not in haystack:
+                continue
+            key = hashlib.sha256(
+                f"{row.get('ts')}|{spn}|{row.get('user')}".encode()
+            ).hexdigest()[:32]
+            if key in new_seen:
+                break
+            new_seen.add(key)
+            found.append({
+                "type": "canary_spn_ticketed", "score": 10,
+                "key": f"spn:{spn}", "service": spn,
+                "user": row.get("user"),
+                "dest_ip": row.get("dest_ip") or None,
+                "ts": row.get("ts"),
+                "detail": (f"canary SPN '{spn}' was ticketed (4769) for "
+                           f"user {row.get('user') or 'unknown'} — "
+                           "Kerberoasting harness"),
+            })
+            break
+    if new_seen != seen:
+        agentstate.write_json(state_path, {"seen": list(new_seen)[-2000:]})
+    return found
+
+
+def write_heartbeat(root, result: dict | None = None) -> dict:
+    """Write a hash-chained sweep heartbeat so a silent watcher is visible."""
+    root = Path(root)
+    path = root / HEARTBEAT_FILE
+    previous = agentstate.read_json(path, {}) or {}
+    if not isinstance(previous, dict):
+        previous = {}
+    prev_digest = str(previous.get("digest") or "")
+    body = {
+        "schema": 1,
+        "seq": int(previous.get("seq") or 0) + 1,
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "host": socket.gethostname(),
+        "verdict": (result or {}).get("verdict"),
+        "top_score": (result or {}).get("top_score"),
+        "findings": len((result or {}).get("findings") or []),
+        "prev": prev_digest,
+    }
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
+    body["digest"] = hashlib.sha256(
+        (prev_digest + "|" + canonical).encode("utf-8")).hexdigest()
+    agentstate.write_json(path, body)
+    return body
+
+
+def verify_heartbeat(root, max_age_minutes: float = HEARTBEAT_MAX_AGE_MINUTES,
+                     now: float | None = None) -> dict:
+    """Check the sweep heartbeat is present, fresh and self-consistent."""
+    path = Path(root) / HEARTBEAT_FILE
+    if not path.exists():
+        return {"ok": False, "exists": False, "fresh": False,
+                "chain_ok": False, "age_minutes": None, "seq": None}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        data = None
+    if not isinstance(data, dict):
+        return {"ok": False, "exists": True, "fresh": False,
+                "chain_ok": False, "age_minutes": None, "seq": None}
+    stored = str(data.get("digest") or "")
+    body = {key: value for key, value in data.items() if key != "digest"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
+    expected = hashlib.sha256(
+        (str(data.get("prev") or "") + "|" + canonical).encode("utf-8")
+    ).hexdigest()
+    chain_ok = bool(stored) and stored == expected
+    try:
+        stamp = time.strptime(str(data.get("ts") or ""),
+                              "%Y-%m-%dT%H:%M:%SZ")
+        import calendar
+        epoch = calendar.timegm(stamp)
+        age = max(0.0, ((time.time() if now is None else float(now))
+                        - epoch) / 60.0)
+    except (ValueError, TypeError):
+        age = None
+    fresh = age is not None and age <= max(1.0, float(max_age_minutes))
+    return {"ok": bool(chain_ok and fresh), "exists": True,
+            "fresh": fresh, "chain_ok": chain_ok,
+            "age_minutes": round(age, 1) if age is not None else None,
+            "seq": data.get("seq"), "digest": stored[:16]}
 
 
 def _head_token(path: Path, limit: int = 512) -> str:
