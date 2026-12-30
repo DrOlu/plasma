@@ -42,6 +42,20 @@ ESTATE_MAX_PROCESSES = 5000
 ESTATE_MAX_HASHES = 5000
 ESTATE_MAX_HASH_HOST_PAIRS = 20000
 
+# Swarm intelligence is merged from compact counts only: no commands, no
+# paths, no raw rows. Activity is a 5-minute histogram; failures are identity
+# failures by account and by source; edge is error volume per edge source.
+ACTIVITY_BUCKET_MINUTES = 5
+MAX_ACTIVITY_BUCKETS = 96
+MAX_FAILURE_USERS = 200
+MAX_FAILURE_SOURCES = 100
+MAX_EDGE_SOURCES = 100
+ESTATE_MAX_FAILURE_USERS = 500
+ESTATE_MAX_FAILURE_SOURCES = 200
+ESTATE_MAX_EDGE_SOURCES = 200
+ESTATE_MAX_BURST_HOSTS = 200
+FAILURE_IDS = frozenset({4625, 4771, 4776})
+
 # Audit IDs that make a row part of the identity feed. The identity collector
 # normalises most of these to kind="auth"; the ID set also catches imported
 # rows from other sources.
@@ -156,6 +170,16 @@ def build(events_path, host: str | None = None, role: str = "member",
     last_event = None
     identity_before_window = False
     used = 0
+    bucket_seconds = ACTIVITY_BUCKET_MINUTES * 60
+    activity_rows: Counter = Counter()
+    activity_failures: Counter = Counter()
+    failures_by_user: Counter = Counter()
+    failures_by_source: Counter = Counter()
+    failure_pairs: dict[str, Counter] = defaultdict(Counter)
+    failure_total = 0
+    edge_requests = 0
+    edge_errors = 0
+    edge_sources: Counter = Counter()
     for row in rows:
         stamp = _stamp(row.get("ts"))
         if stamp is None:
@@ -173,6 +197,30 @@ def build(events_path, host: str | None = None, role: str = "member",
         used += 1
         last_event = stamp if last_event is None else max(last_event, stamp)
         kinds[kind] += 1
+        bucket = str(int(stamp.timestamp()) // bucket_seconds)
+        activity_rows[bucket] += 1
+        if event_id in FAILURE_IDS:
+            failure_total += 1
+            activity_failures[bucket] += 1
+            failed_account = _user(row.get("user"))
+            if failed_account:
+                failures_by_user[failed_account] += 1
+            failed_source = str(row.get("dest_ip") or "").strip()[:45]
+            if failed_source:
+                failures_by_source[failed_source] += 1
+                if failed_account:
+                    failure_pairs[failed_source][failed_account] += 1
+        if kind == "http":
+            edge_requests += 1
+            try:
+                http_status = int(row.get("status") or 0)
+            except (TypeError, ValueError):
+                http_status = 0
+            if http_status >= 400:
+                edge_errors += 1
+                edge_source = str(row.get("src_ip") or "").strip()[:64]
+                if edge_source:
+                    edge_sources[edge_source] += 1
         if is_identity:
             identity_events += 1
             last_identity = (stamp if last_identity is None
@@ -245,6 +293,24 @@ def build(events_path, host: str | None = None, role: str = "member",
             "identity_before_window": identity_before_window,
             "identity_pull": _identity_pull(events_path),
         },
+        "activity": _activity_block(activity_rows, activity_failures,
+                                    start, end, bucket_seconds),
+        "failures": {
+            "count": failure_total,
+            "by_user": _top(failures_by_user, MAX_FAILURE_USERS),
+            "by_source": {
+                source: {"count": int(count),
+                         "users": _top(failure_pairs.get(source, Counter()), 10)}
+                for source, count in sorted(
+                    failures_by_source.items(),
+                    key=lambda item: (-item[1], item[0]))[:MAX_FAILURE_SOURCES]
+            },
+        },
+        "edge": {
+            "requests": edge_requests,
+            "errors": edge_errors,
+            "sources": _top(edge_sources, MAX_EDGE_SOURCES),
+        },
     }
     ledger = sign_ledger(ledger)
     blob = len(json.dumps(ledger, separators=(",", ":")))
@@ -252,10 +318,43 @@ def build(events_path, host: str | None = None, role: str = "member",
         # Keep the identity spine; shed the optional heavy tables first.
         ledger["hashes"] = {}
         ledger["processes"] = _top(Counter(ledger["processes"]), 50)
+        activity = ledger.get("activity") or {}
+        activity["rows"] = dict(list((activity.get("rows") or {}).items())[-24:])
+        activity["identity_failures"] = dict(
+            list((activity.get("identity_failures") or {}).items())[-24:])
+        failures = ledger.get("failures") or {}
+        failures["by_user"] = dict(
+            list((failures.get("by_user") or {}).items())[:20])
+        failures["by_source"] = dict(
+            list((failures.get("by_source") or {}).items())[:20])
+        edge = ledger.get("edge") or {}
+        edge["sources"] = dict(list((edge.get("sources") or {}).items())[:20])
         ledger["size_after_trim"] = len(
             json.dumps(ledger, separators=(",", ":")))
         ledger = sign_ledger(ledger)
     return ledger
+
+
+def _activity_block(rows: Counter, failures: Counter, start: datetime,
+                    end: datetime, bucket_seconds: int) -> dict:
+    """5-minute activity histogram for the window, zeros included.
+
+    Zero buckets are the point: they give the estate merge a real median to
+    compare a burst against, without keeping a single event.
+    """
+    first = int(start.timestamp()) // bucket_seconds
+    last = int(end.timestamp()) // bucket_seconds
+    keys = [str(bucket) for bucket in range(first, last + 1)]
+    keys = keys[-MAX_ACTIVITY_BUCKETS:]
+    known = set(keys)
+    for bucket in rows:
+        if bucket not in known and len(keys) < MAX_ACTIVITY_BUCKETS + 8:
+            keys.append(bucket)
+    return {
+        "bucket_minutes": ACTIVITY_BUCKET_MINUTES,
+        "rows": {key: int(rows.get(key, 0)) for key in keys},
+        "identity_failures": {key: int(failures.get(key, 0)) for key in keys},
+    }
 
 
 def load(path) -> dict:
@@ -302,6 +401,16 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
     processes: Counter = Counter()
     hashes: Counter = Counter()
     hash_hosts: dict[str, set] = defaultdict(set)
+    activity_rows: Counter = Counter()
+    activity_failures: Counter = Counter()
+    activity_hosts: dict[str, set] = defaultdict(set)
+    host_buckets: dict[str, dict[str, int]] = {}
+    bucket_minutes = ACTIVITY_BUCKET_MINUTES
+    failures_by_user: dict[str, dict[str, int]] = defaultdict(dict)
+    failures_by_source: dict[str, dict] = {}
+    edge_sources: dict[str, dict] = {}
+    edge_requests = 0
+    edge_errors = 0
     hosts = {}
     window = 0
     max_age = max(1, int(max_age_minutes))
@@ -335,6 +444,77 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
         for key, count in _table(ledger.get("hashes")).items():
             hashes[key] += int(count or 0)
             hash_hosts[key].add(host)
+        activity = _table(ledger.get("activity"))
+        try:
+            minutes = int(activity.get("bucket_minutes") or 0)
+        except (TypeError, ValueError):
+            minutes = 0
+        if minutes > 0:
+            bucket_minutes = minutes
+        clean_buckets: dict[str, int] = {}
+        for bucket, value in _table(activity.get("rows")).items():
+            try:
+                count = int(value or 0)
+            except (TypeError, ValueError):
+                continue
+            clean_buckets[str(bucket)] = count
+            if count > 0:
+                activity_rows[str(bucket)] += count
+                activity_hosts[str(bucket)].add(host)
+        if clean_buckets:
+            host_buckets[host] = clean_buckets
+        for bucket, value in _table(activity.get("identity_failures")).items():
+            try:
+                activity_failures[str(bucket)] += int(value or 0)
+            except (TypeError, ValueError):
+                continue
+        failures = _table(ledger.get("failures"))
+        for user, count in _table(failures.get("by_user")).items():
+            try:
+                value = int(count or 0)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                failures_by_user[str(user)][host] = value
+        for source, entry in _table(failures.get("by_source")).items():
+            if isinstance(entry, dict):
+                try:
+                    value = int(entry.get("count") or 0)
+                except (TypeError, ValueError):
+                    value = 0
+                users_for_source = entry.get("users")
+            else:
+                try:
+                    value = int(entry or 0)
+                except (TypeError, ValueError):
+                    value = 0
+                users_for_source = None
+            if value <= 0:
+                continue
+            target = failures_by_source.setdefault(
+                str(source), {"count": 0, "hosts": set(), "users": set()})
+            target["count"] += value
+            target["hosts"].add(host)
+            if isinstance(users_for_source, dict):
+                target["users"].update(str(name) for name in users_for_source
+                                       if name)
+        edge = _table(ledger.get("edge"))
+        try:
+            edge_requests += int(edge.get("requests") or 0)
+            edge_errors += int(edge.get("errors") or 0)
+        except (TypeError, ValueError):
+            pass
+        for source, count in _table(edge.get("sources")).items():
+            try:
+                value = int(count or 0)
+            except (TypeError, ValueError):
+                continue
+            if value <= 0:
+                continue
+            target = edge_sources.setdefault(
+                str(source), {"count": 0, "hosts": set()})
+            target["count"] += value
+            target["hosts"].add(host)
     ordered_users = dict(sorted(users.items(), key=lambda item: (
         -len(item[1]["hosts"]), -item[1]["total"], item[0]))[:ESTATE_MAX_USERS])
     shared_candidates = sorted(
@@ -362,8 +542,87 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
             "users": max(0, len(users) - len(ordered_users)),
             "hash_hosts": max(0, len(shared_candidates) - len(shared_hashes)),
         },
+        "activity": _merged_activity(activity_rows, activity_failures,
+                                     activity_hosts, host_buckets,
+                                     bucket_minutes),
+        "failures": _merged_failures(failures_by_user, failures_by_source),
+        "edge": _merged_edge(edge_requests, edge_errors, edge_sources),
     }
     return sign_ledger(estate)
+
+
+def _merged_activity(rows: Counter, failures: Counter,
+                     hosts_by_bucket: dict[str, set],
+                     host_buckets: dict[str, dict[str, int]],
+                     bucket_minutes: int) -> dict:
+    from .swarm import host_burst_buckets
+
+    keys = sorted(rows, key=lambda key: int(key) if str(key).isdigit() else 0)
+    keys = keys[-MAX_ACTIVITY_BUCKETS:]
+    known = set(keys)
+    top: dict[str, list] = {}
+    host_counts: dict[str, int] = {}
+    for bucket in keys:
+        contributors = (
+            (host, host_buckets[host].get(bucket, 0))
+            for host in host_buckets if host_buckets[host].get(bucket, 0) > 0)
+        ordered = sorted(contributors, key=lambda item: (-item[1], item[0]))[:5]
+        if ordered:
+            top[bucket] = [[host, count] for host, count in ordered]
+        if hosts_by_bucket.get(bucket):
+            host_counts[bucket] = len(hosts_by_bucket[bucket])
+    bursts: dict[str, list[str]] = {}
+    for host in sorted(host_buckets):
+        if len(bursts) >= ESTATE_MAX_BURST_HOSTS:
+            break
+        found = host_burst_buckets({"rows": host_buckets[host]})
+        if found:
+            bursts[host] = found
+    return {
+        "bucket_minutes": bucket_minutes,
+        "rows": {bucket: int(rows.get(bucket, 0)) for bucket in keys
+                 if bucket in known},
+        "identity_failures": {bucket: int(failures.get(bucket, 0))
+                              for bucket in keys},
+        "hosts": host_counts,
+        "top": top,
+        "bursts": bursts,
+    }
+
+
+def _merged_failures(by_user: dict[str, dict[str, int]],
+                     by_source: dict[str, dict]) -> dict:
+    ordered_users = dict(sorted(by_user.items(), key=lambda item: (
+        -sum(item[1].values()), -len(item[1]), item[0]
+    ))[:ESTATE_MAX_FAILURE_USERS])
+    ordered_sources = {}
+    for source, entry in sorted(
+            by_source.items(),
+            key=lambda item: (-item[1]["count"], item[0]))[
+            :ESTATE_MAX_FAILURE_SOURCES]:
+        ordered_sources[source] = {
+            "count": int(entry["count"]),
+            "hosts": sorted(entry["hosts"])[:20],
+            "users": sorted(entry["users"])[:20],
+        }
+    return {
+        "count": sum(entry["count"] for entry in ordered_sources.values()),
+        "by_user": ordered_users,
+        "by_source": ordered_sources,
+    }
+
+
+def _merged_edge(requests: int, errors: int, sources: dict[str, dict]) -> dict:
+    ordered = {}
+    for source, entry in sorted(
+            sources.items(), key=lambda item: (-item[1]["count"], item[0])
+    )[:ESTATE_MAX_EDGE_SOURCES]:
+        ordered[source] = {
+            "count": int(entry["count"]),
+            "hosts": sorted(entry["hosts"])[:20],
+        }
+    return {"requests": int(requests), "errors": int(errors),
+            "sources": ordered}
 
 
 def _hosts_view(estate: dict) -> dict:
@@ -563,6 +822,8 @@ def findings(estate: dict, threshold: int = DEFAULT_THRESHOLD,
     found.extend(_coverage_findings(_hosts_view(estate),
                                     datetime.now(timezone.utc),
                                     max_identity_age_minutes))
+    from . import swarm as swarm_mod
+    found.extend(swarm_mod.estate_findings(estate))
     if baseline:
         old_edges = _baseline_edges(baseline)
         new_edges = []
@@ -591,6 +852,7 @@ def findings(estate: dict, threshold: int = DEFAULT_THRESHOLD,
         "users": len(users),
         "findings": found,
         "top_score": found[0]["score"] if found else 0,
+        "indicators": swarm_mod.indicators(found),
     }
 
 
@@ -623,6 +885,10 @@ def status(estate: dict) -> dict:
         "bytes": len(json.dumps(estate, separators=(",", ":"))),
         "truncated": estate.get("truncated") or {},
         "coverage": _coverage_summary(_hosts_view(estate)),
+        "activity_buckets": len((estate.get("activity") or {}).get("rows") or {}),
+        "identity_failures": int(
+            (estate.get("failures") or {}).get("count") or 0),
+        "edge_errors": int((estate.get("edge") or {}).get("errors") or 0),
         "integrity": verify_ledger(estate),
     }
 
@@ -784,6 +1050,13 @@ def sync(inventory_path, out_dir, window_minutes: int = DEFAULT_WINDOW_MINUTES,
             json.dumps(report, indent=1, sort_keys=True) + "\n",
             encoding="utf-8")
         os.replace(finding_tmp, finding_path)
+        indicators = report.get("indicators") or {}
+        indicator_path = out / "indicators.json"
+        indicator_tmp = out / f"indicators.json.{os.getpid()}.tmp"
+        indicator_tmp.write_text(
+            json.dumps(indicators, indent=1, sort_keys=True) + "\n",
+            encoding="utf-8")
+        os.replace(indicator_tmp, indicator_path)
         try:
             from . import inbox as inbox_mod
             inbox_mod.ingest(out, report.get("findings") or [], source="estate")
@@ -801,6 +1074,8 @@ def sync(inventory_path, out_dir, window_minutes: int = DEFAULT_WINDOW_MINUTES,
                        "stale": [host for host, details in estate["hosts"].items()
                                  if details.get("stale")]},
             "findings": report,
+            "indicators": indicators,
+            "indicators_path": str(indicator_path),
         }
 
     if not loop:

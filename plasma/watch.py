@@ -21,6 +21,8 @@ from . import agentstate, health, notify, observatory
 ALERTS_DIR = Path(r"C:\Program Files\Whids\Logs\Alerts")
 ALERT_OFFSETS_FILE = "watch-alert-offsets.json"
 CANARY_ACCOUNT_STATE = "watch-canary-accounts-state.json"
+SWARM_STATE_FILE = "watch-swarm-state.json"
+MAX_SWARM_STATE = 400
 HIGH_CRITICALITY = 8.0
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@$-]{0,63}$")
 
@@ -250,6 +252,14 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
         findings.append({"type": "chain_scan_error", "score": 5,
                          "detail": str(exc)[:160]})
 
+    # 4b. swarm-shaped host behaviour (churn, fanout, scan, branching,
+    #     local spray) and edge probing (enumeration, login, exploit).
+    try:
+        findings.extend(_swarm_findings(root))
+    except Exception as exc:  # noqa: BLE001 — collector failures are data
+        findings.append({"type": "swarm_scan_error", "score": 5,
+                         "detail": str(exc)[:160]})
+
     # 5. canary files — decoys whose only purpose is to be touched.
     #    A missing or modified canary is impact detection (T1486), score 10.
     try:
@@ -307,6 +317,68 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
             "health": hv["status"], "findings": findings, "top_score": top,
             "verdict": ("clean" if top == 0 else
                         "investigate" if top < 8 else "act now")}
+
+
+def _swarm_sig(finding: dict) -> str:
+    parts = [
+        finding.get("from"), finding.get("to"),
+        finding.get("distinct_shapes"), finding.get("distinct_dests"),
+        finding.get("distinct_ports"), finding.get("distinct_children"),
+        finding.get("distinct_users"), finding.get("requests"),
+        finding.get("failures"), finding.get("hits"),
+        finding.get("rows"), finding.get("sources"),
+    ]
+    return "|".join(str(part) for part in parts if part is not None)
+
+
+def _swarm_findings(root) -> list[dict]:
+    """Swarm-shaped host behaviour and edge probing over the events tail.
+
+    Each finding is reported once per distinct peak window so a long burst
+    does not re-alert every sweep; the dedupe table is bounded.
+    """
+    from . import edge as edge_mod
+    from . import swarm as swarm_mod
+
+    store = _events_path(root)
+    if not Path(store).exists():
+        return []
+    state_path = Path(root) / SWARM_STATE_FILE
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8-sig"))
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, json.JSONDecodeError, ValueError):
+        state = {}
+    new_state = dict(state)
+    out: list[dict] = []
+    for result in (swarm_mod.scan_store(store), edge_mod.scan_store(store)):
+        for finding in result.get("findings") or []:
+            key = f"{finding.get('type')}:{finding.get('key')}"
+            sig = _swarm_sig(finding)
+            if state.get(key) == sig:
+                continue
+            new_state[key] = sig
+            entry = {
+                "type": finding.get("type"), "score": finding.get("score"),
+                "detail": str(finding.get("detail") or "")[:200],
+                "key": finding.get("key"),
+            }
+            for field in ("host", "pid", "user", "process", "parent",
+                          "src_ip", "source", "dest_ip", "dest_host",
+                          "user_agent", "users", "window_minutes", "from", "to"):
+                if finding.get(field) not in (None, "", []):
+                    entry[field] = finding[field]
+            out.append(entry)
+    if new_state != state:
+        if len(new_state) > MAX_SWARM_STATE:
+            new_state = dict(list(new_state.items())[-MAX_SWARM_STATE:])
+        try:
+            state_path.write_text(json.dumps(new_state, sort_keys=True) + "\n",
+                                  encoding="utf-8")
+        except OSError:
+            pass
+    return out
 
 
 def _head_token(path: Path, limit: int = 512) -> str:

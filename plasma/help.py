@@ -71,10 +71,11 @@ GROUPS = [
     ("collect", "Collection and detection", [
         "whids", "identity", "tap", "trace", "sigma", "canary", "memory", "fim",
         "deep", "observe", "chain", "coverage", "store", "watch", "notify",
-        "query", "tree", "summarize", "detect",
+        "query", "tree", "summarize", "detect", "swarm", "edge",
     ]),
     ("respond", "Response and prevention", [
         "actuate", "playbook", "enforce", "protect", "prevent", "intercept",
+        "posture",
     ]),
     ("fleet", "Fleet and case work", ["fleet", "case", "drift"]),
     ("trust", "Agent trust, audit and evidence", [
@@ -859,7 +860,7 @@ the Plasma root; no cloud service is involved.""",
 ))
 
 _add("canary token create", _c(
-    "create a DNS hostname token or an HTTP URL token",
+    "create a DNS, HTTP or credential canary token",
     """Allocate a unique 96-bit token id and write the registry entry.
 
 For `--kind dns`, --domain is the suffix (for example assets.internal);
@@ -867,10 +868,16 @@ the token is `<id>.<domain>`. Optionally write the FQDN to --out.
 
 For `--kind http`, --base-url is the collector (for example
 http://collector:8088); the token URL is `<base>/t/<id>`. A Windows `.url`
-artifact is written to --out or `<root>/canary-artifacts/`.""",
+artifact is written to --out or `<root>/canary-artifacts/`.
+
+For `--kind credential`, the same HTTP token is embedded in a believable
+credential file (`.env`, `cloud-credentials.txt`, `api-keys.txt`, deploy
+notes) planted where a credential-harvesting agent or human looks. Any
+request to the embedded URL is recorded as a canary hit.""",
     [
         ("DNS token for an internal suffix", "plasma canary token create --kind dns --domain assets.internal"),
         ("HTTP token with a plausible shortcut name", "plasma canary token create --kind http --base-url http://collector:8088 --name Intranet_Portal.url"),
+        ("Credential canary (.env with a live token URL)", "plasma canary token create --kind credential --base-url http://collector:8088 --name .env --out C:\\Shares\\Ops\\.env"),
         ("Write a DNS token artifact", "plasma canary token create --kind dns --domain assets.internal --out C:\\Shares\\Finance\\notes.txt"),
     ],
     safety=LOCAL_WRITE,
@@ -4019,6 +4026,125 @@ tested like code.""",
     [("Run", "plasma eval agent --file scenarios.json --root .plasma")],
     safety=READ_ONLY,
     notes=["Schema: [{\"name\": ..., \"argv\": [...], \"expect\": {\"exit_code\": 0, \"contains\": [...], \"json\": {\"a.b\": 1}}}]"],
+))
+
+
+# ---- swarm defence (1.35.0) ------------------------------------------------
+
+_add("swarm", _c(
+    "swarm-shaped behaviour: churn, fanout, scan, branching, spray",
+    """Detects the shape of autonomous, high-volume attackers (ARTEX, Strix and
+similar agent swarms) without a lake. Host detectors slide a bounded window
+over the local events store tail: one image cycling through many distinct
+command shapes, one image fanning out to many destinations or ports, one
+parent branching into many children, one source spraying many accounts.
+Estate detectors read only the merged hash-sealed count ledger.""",
+    [("Host scan", "plasma swarm scan --events data/events.jsonl"),
+     ("Estate ledger", "plasma swarm estate --ledger estate/estate.json"),
+     ("Indicators", "plasma swarm indicators --findings estate/findings.json")],
+    safety=READ_ONLY,
+    notes=["No command lines leave the host: only redacted shape labels in findings.",
+           "Findings carry pid/source/user so `plasma enforce run` can propose a plan-gated action."],
+    see_also=["swarm scan", "swarm estate", "edge", "enforce"],
+))
+
+_add("swarm scan", _c(
+    "scan the events store tail for host-level swarm behaviour",
+    """Slides a window over the bounded tail of an events store and reports:
+swarm_churn (>=10 distinct command shapes for one image), swarm_fanout (>=15
+distinct destination addresses), swarm_scan (>=12 distinct ports on >=4
+destinations), swarm_branching (>=12 distinct children from one parent) and
+swarm_spray_local (>=6 accounts failed inside 10 minutes).""",
+    [("Scan the default store", "plasma swarm scan --events C:\\ProgramData\\Plasma\\data\\events.jsonl"),
+     ("Shorter window", "plasma swarm scan --events data/events.jsonl --window 5 --short-window 2")],
+    safety=READ_ONLY,
+))
+
+_add("swarm estate", _c(
+    "swarm findings over a merged estate ledger",
+    """Reads a merged estate ledger (verify the hash first) and reports the
+estate-shaped swarm signals: estate_swarm_burst (one 5-minute bucket far
+above the estate median), estate_swarm_breadth (several hosts bursting in
+the same bucket), estate_spray_swarm (one source failing many accounts
+across hosts), estate_spray_slow (one account failing on several hosts) and
+estate_edge_fanout (one edge source erroring across edge nodes).""",
+    [("Estate", "plasma swarm estate --ledger estate/estate.json")],
+    safety=READ_ONLY,
+    see_also=["estate sync", "swarm indicators"],
+))
+
+_add("swarm indicators", _c(
+    "extract containment indicators from a findings file",
+    """Turns high-score findings into compact indicators for containment:
+source addresses (block_ip), hashes (quarantine_file), accounts
+(disable_user) and hosts (isolate_host), each with the finding that
+produced it. Estate sync already writes this as indicators.json.""",
+    [("From findings.json", "plasma swarm indicators --findings estate/findings.json")],
+    safety=READ_ONLY,
+))
+
+_add("edge", _c(
+    "reverse-proxy/WAF/IdP access logs: ingest + probing detectors",
+    """The internet-facing edge is where autonomous pentest tools spend most of
+their effort. Ingest nginx/apache combined or JSON-lines access logs into the
+same bounded local event store as kind=http rows, then detect the swarm
+shapes: enumeration, login bursts, exploit payloads and distributed probing.
+Nothing is shipped off the host.""",
+    [("Ingest", "plasma edge ingest access.log --events data/events.jsonl --host edge1"),
+     ("Scan", "plasma edge scan --events data/events.jsonl")],
+    safety=LOCAL_WRITE,
+    notes=["Ingest is bounded (last 5000 lines, 8 MB) and deduplicates against the store tail.",
+           "Rows carry src_ip, method, path, status, user, user_agent — no bodies or headers."],
+    see_also=["edge ingest", "edge scan", "swarm"],
+))
+
+_add("edge ingest", _c(
+    "ingest a bounded tail of an access log",
+    "Parses nginx/apache combined or JSON-lines records into kind=http rows and appends them to --events with bounded dedupe.",
+    [("Combined log", "plasma edge ingest /var/log/nginx/access.log --events data/events.jsonl --host edge1"),
+     ("JSON lines", "plasma edge ingest waf.jsonl --events data/events.jsonl --fmt json")],
+    safety=LOCAL_WRITE,
+))
+
+_add("edge scan", _c(
+    "detect probing patterns in ingested edge rows",
+    """Detects edge_swarm_enum (one source, many 4xx paths), edge_swarm_login
+(repeated failed logins from one source), edge_exploit_probe (traversal,
+SQLi, XSS, JNDI, command-injection payload shapes) and
+edge_swarm_distributed (many sources probing together).""",
+    [("Scan", "plasma edge scan --events data/events.jsonl --window 10")],
+    safety=READ_ONLY,
+))
+
+_add("posture", _c(
+    "swarm-defence posture: detect, deceive, contain, treat",
+    """Read-only readiness check across the four layers Plasma owns: the event
+store feeding the swarm/edge detectors (detect); canary files, tokens and
+accounts (deceive); enforcement policy including the narrow
+auto_approve_findings list and the kill switch (contain); and the Windows
+enforcement points — WDAC, CFA, Network Protection, ASR, driver blocklist —
+read via `prevent posture` (treat). Every gap comes with the command that
+closes it.""",
+    [("Full check", "plasma posture"),
+     ("Skip the Windows probe", "plasma posture --offline")],
+    safety=READ_ONLY,
+    notes=["Never changes a setting.",
+           "Layers with gaps appear in `gaps`; `recommendations` hold the exact commands."],
+    see_also=["prevent posture", "enforce", "canary"],
+))
+
+_add("eval swarm", _c(
+    "run built-in swarm-defence purple-team scenarios",
+    """Runs deterministic, offline scenarios modelled on autonomous attack kill
+chains: clean-host quiet check, agent command churn, fan-out and port scan,
+orchestration branching, local password spray, an estate burst + breadth +
+distributed spray across three ledgers, an edge enumeration/login/exploit
+burst, log ingest round-trip, a credential canary trip and the policy layer's
+containment proposals. Exits 0 only when every scenario holds.""",
+    [("All scenarios", "plasma eval swarm"),
+     ("One scenario", "plasma eval swarm --name credential_canary")],
+    safety=READ_ONLY,
+    see_also=["eval", "eval agent", "swarm"],
 ))
 
 # END_OF_HELP_SOURCE

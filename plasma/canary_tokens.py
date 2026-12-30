@@ -9,6 +9,9 @@ module keeps the whole loop local:
 * ``http`` — a unique URL served by ``plasma canary serve`` on a management
   host.  The artifact is a Windows ``.url`` shortcut; the server records the
   hit and writes JSONL.  No Docker, no external service.
+* ``credential`` — an HTTP token embedded in a believable credential file
+  (``.env``, ``cloud-credentials.txt``, deploy notes) planted where a
+  credential-harvesting agent or human looks. Using the URL trips the hit.
 * ``file`` — the existing hash-verified decoys in :mod:`plasma.canary`.
 
 The registry is a local JSON manifest.  Hits are appended to the normal
@@ -54,6 +57,15 @@ URL_NAMES = [
     "Travel_Booking.url",
     "Supplier_Portal.url",
     "HR_Services.url",
+]
+
+CRED_NAMES = [
+    ".env",
+    "cloud-credentials.txt",
+    "api-keys.txt",
+    "deploy-notes.txt",
+    "vpn-portal.txt",
+    "service-account.txt",
 ]
 
 _GIF = (
@@ -207,13 +219,28 @@ def _write_url_artifact(path: Path, url: str) -> None:
     )
 
 
+def _write_credential_artifact(path: Path, url: str, token_id: str) -> None:
+    """A believable credential file whose only real secret is the canary."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = (
+        "# Internal platform access — rotate quarterly\n"
+        f"API_BASE_URL={url}\n"
+        f"API_KEY=sk_live_{token_id}\n"
+        "\n"
+        "# Staging backup portal\n"
+        f"PORTAL_URL={url}\n"
+        "PORTAL_USER=svc-deploy\n"
+    )
+    path.write_text(body, encoding="utf-8")
+
+
 def create(root, kind: str, domain=None, base_url=None, out=None,
            name=None, label=None) -> dict:
-    """Create one DNS or HTTP canary token and persist its registry entry."""
+    """Create one DNS, HTTP or credential canary token and persist it."""
     root = Path(root)
     kind = str(kind or "").lower()
-    if kind not in ("dns", "http"):
-        raise ValueError("token kind must be 'dns' or 'http'")
+    if kind not in ("dns", "http", "credential"):
+        raise ValueError("token kind must be 'dns', 'http' or 'credential'")
     doc = _load(root)
     token_id = _new_id(doc)
     token = {
@@ -238,8 +265,16 @@ def create(root, kind: str, domain=None, base_url=None, out=None,
         base = validate_base_url(base_url)
         url = f"{base}/t/{token_id}"
         token.update({"base_url": base, "url": url})
-        path = _artifact_path(root, out, name)
-        _write_url_artifact(path, url)
+        if kind == "credential":
+            # A credential canary is an HTTP token behind a believable file.
+            token["kind"] = "http"
+            token["category"] = "credential"
+            filename = name or secrets.choice(CRED_NAMES)
+            path = _artifact_path(root, out, filename, default_suffix="")
+            _write_credential_artifact(path, url, token_id)
+        else:
+            path = _artifact_path(root, out, name)
+            _write_url_artifact(path, url)
         token["artifact"] = str(path.resolve())
     doc.setdefault("tokens", []).append(token)
     _save(root, doc)

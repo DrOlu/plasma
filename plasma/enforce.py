@@ -58,6 +58,20 @@ DEFAULT_POLICY = {
     # the policy is armed but nothing sweeps automatically.
     "watch_task": "PlasmaWatch",
     "watch_every_minutes": 5,
+    # Narrow, finding-type-scoped auto-approval: only these finding→action
+    # pairs may run without a human even though the action sits in
+    # require_approval. Still gated by min_score, the per-run cap, cooldown
+    # and the kill switch, and only ever for reversible actuate actions.
+    "auto_approve_findings": [
+        {"finding": "edge_swarm_login", "action": "block_ip"},
+        {"finding": "edge_exploit_probe", "action": "block_ip"},
+        {"finding": "edge_swarm_enum", "action": "block_ip"},
+        {"finding": "swarm_spray_local", "action": "block_ip"},
+        {"finding": "estate_spray_swarm", "action": "block_ip"},
+        {"finding": "swarm_churn", "action": "kill_process"},
+        {"finding": "swarm_scan", "action": "kill_process"},
+        {"finding": "swarm_fanout", "action": "kill_process"},
+    ],
 }
 
 RISK = {
@@ -147,6 +161,17 @@ def load_policy(root) -> dict:
                 "allow_techniques"):
         value = policy.get(key)
         policy[key] = [str(v) for v in value] if isinstance(value, (list, tuple)) else []
+    raw_auto = policy.get("auto_approve_findings")
+    auto_rules = []
+    if isinstance(raw_auto, (list, tuple)):
+        for item in raw_auto:
+            if not isinstance(item, dict):
+                continue
+            finding = str(item.get("finding") or "").strip().lower()
+            action = str(item.get("action") or "").strip().lower()
+            if finding and action:
+                auto_rules.append({"finding": finding, "action": action})
+    policy["auto_approve_findings"] = auto_rules
     try:
         policy["cooldown_minutes"] = max(0, int(policy.get("cooldown_minutes", 30)))
     except (TypeError, ValueError):
@@ -175,6 +200,26 @@ def _chain_pid(finding: dict):
     return None
 
 
+def _auto_rule(policy: dict, ftype: str, action: str) -> dict | None:
+    """First ``auto_approve_findings`` rule matching this finding→action."""
+    rules = policy.get("auto_approve_findings")
+    if not isinstance(rules, list):
+        return None
+    name = str(ftype or "").lower()
+    wanted = str(action or "").lower()
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        pattern = str(rule.get("finding") or "").strip().lower()
+        rule_action = str(rule.get("action") or "").strip().lower()
+        if not pattern or rule_action not in (wanted, "*"):
+            continue
+        if pattern == "*" or pattern == name or (
+                pattern.endswith("*") and name.startswith(pattern[:-1])):
+            return rule
+    return None
+
+
 def proposals(findings: list[dict], policy: dict) -> list[dict]:
     """Map findings to candidate actions. Pure: no I/O, no execution."""
     out: list[dict] = []
@@ -198,15 +243,41 @@ def proposals(findings: list[dict], policy: dict) -> list[dict]:
                        "canary_http_tripped", "canary_account_tripped"):
             action, target = "isolate_host", None
             why.append(f"{ftype} — canary interaction on this host")
+        elif ftype.startswith("edge_") and (
+                finding.get("src_ip") or finding.get("source")):
+            # A probing source seen at the edge: block it at this host's
+            # firewall (or the edge node running Plasma). Plan-gated like
+            # every other block_ip.
+            action = "block_ip"
+            target = str(finding.get("src_ip") or finding.get("source"))
+            why.append(f"{ftype} from {target}")
+        elif ftype in ("estate_spray_swarm", "estate_source_fanout",
+                       "estate_edge_fanout", "swarm_spray_local") and \
+                (finding.get("source") or finding.get("src_ip")):
+            action = "block_ip"
+            target = str(finding.get("source") or finding.get("src_ip"))
+            why.append(f"{ftype} source {target}")
+        elif ftype.startswith("swarm_") and finding.get("pid") not in (
+                None, "", "-"):
+            action = "kill_process"
+            target = str(finding["pid"])
+            why.append(f"{ftype} ({finding.get('process') or 'process'}) "
+                       f"pid {target}")
 
         if not action:
             continue
         if action not in known:
             continue
         risk = RISK.get(action, "high")
-        allowed = action in policy["allowed_actions"]
-        needs_approval = action in policy["require_approval"]
+        auto_rule = _auto_rule(policy, ftype, action)
+        allowed = action in policy["allowed_actions"] or auto_rule is not None
+        needs_approval = action in policy["require_approval"] and \
+            auto_rule is None
         reasons = list(why)
+        if auto_rule is not None:
+            reasons.append(
+                f"auto-approve rule: {auto_rule.get('finding')} → "
+                f"{auto_rule.get('action')}")
         if score < policy["min_score"]:
             reasons.append(f"score {score} below min {policy['min_score']}")
         if technique and technique in policy["deny_techniques"]:

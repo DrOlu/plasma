@@ -927,6 +927,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../swarm-defense/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Swarm defence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../plugin-api/" class="md-nav__link">
         
   
@@ -1857,6 +1885,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#swarm-edge-posture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        swarm / edge / posture
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#canary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2409,6 +2448,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#swarm-edge-posture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        swarm / edge / posture
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#canary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2865,12 +2915,27 @@ plasma notify test [--root PATH] [--host NAME]
 non-zero when findings exist. Configured canary accounts live in
 <code>config.json</code> under <code>canary.accounts</code>; <code>--canary-account</code> overrides them for
 one invocation. <code>notify</code> validates and tests delivery channels.</p>
+<h3 id="swarm-edge-posture">swarm / edge / posture<a class="headerlink" href="#swarm-edge-posture" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>plasma swarm scan --events FILE [--window N] [--short-window N] [--max-rows N] [--host H]
+plasma swarm estate --ledger ESTATE.json
+plasma swarm indicators --findings findings.json
+plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--max-lines N]
+plasma edge scan --events FILE [--window N] [--max-rows N]
+plasma posture [--root PATH] [--offline]
+plasma eval swarm [--name SCENARIO ...]
+</code></pre></div>
+<p>Swarm-shaped behaviour for autonomous attack tools: host detectors read the
+bounded store tail; estate detectors read the merged hash-sealed count
+ledger; edge detectors read ingested access-log rows. <code>posture</code> reports
+readiness across detect, deceive, contain and treat. See
+<a href="../swarm-defense/">Swarm defence</a>.</p>
 <h3 id="canary">canary<a class="headerlink" href="#canary" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma canary deploy [--dir PATH] [--randomize|--no-randomize] [--subdir NAME]
 plasma canary verify
 plasma canary status
 plasma canary token create --kind dns --domain SUFFIX [--out PATH]
 plasma canary token create --kind http --base-url URL [--out PATH] [--name NAME]
+plasma canary token create --kind credential --base-url URL [--out PATH] [--name NAME]
 plasma canary token list
 plasma canary token remove ID [--delete-artifact]
 plasma canary serve [--host 127.0.0.1] [--port 8088] [--max-requests N]

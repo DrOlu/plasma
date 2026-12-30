@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://drolu.github.io/plasma/plugin-api/">
       
       
-        <link rel="prev" href="../profile-anomaly/">
+        <link rel="prev" href="../swarm-defense/">
       
       
         <link rel="next" href="../fim/">
@@ -912,6 +912,34 @@
     
   
     Profiles and anomaly scores
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../swarm-defense/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Swarm defence
   
 
     
@@ -2388,7 +2416,9 @@ AppContainer) for untrusted plugins; the current release enforces process
 separation, limits and signature verification.</p>
 <h2 id="samples">Samples<a class="headerlink" href="#samples" title="Permanent link">&para;</a></h2>
 <p><code>examples/plugins/</code> contains a sensor, a detector and a responder scaffolded
-by <code>plasma plugin new</code>, used by the unit tests and the estate drill.</p>
+by <code>plasma plugin new</code>, plus <code>linux-auth-sensor</code> — a bounded Linux
+<code>auth.log</code> (sshd/sudo) sensor for mixed estates that feeds the swarm and
+estate detectors. They are used by the unit tests and the estate drill.</p>
 <h2 id="lifecycle">Lifecycle<a class="headerlink" href="#lifecycle" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

@@ -196,6 +196,24 @@ non-zero when findings exist. Configured canary accounts live in
 `config.json` under `canary.accounts`; `--canary-account` overrides them for
 one invocation. `notify` validates and tests delivery channels.
 
+### swarm / edge / posture
+
+```text
+plasma swarm scan --events FILE [--window N] [--short-window N] [--max-rows N] [--host H]
+plasma swarm estate --ledger ESTATE.json
+plasma swarm indicators --findings findings.json
+plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--max-lines N]
+plasma edge scan --events FILE [--window N] [--max-rows N]
+plasma posture [--root PATH] [--offline]
+plasma eval swarm [--name SCENARIO ...]
+```
+
+Swarm-shaped behaviour for autonomous attack tools: host detectors read the
+bounded store tail; estate detectors read the merged hash-sealed count
+ledger; edge detectors read ingested access-log rows. `posture` reports
+readiness across detect, deceive, contain and treat. See
+[Swarm defence](swarm-defense.md).
+
 ### canary
 
 ```text
@@ -204,6 +222,7 @@ plasma canary verify
 plasma canary status
 plasma canary token create --kind dns --domain SUFFIX [--out PATH]
 plasma canary token create --kind http --base-url URL [--out PATH] [--name NAME]
+plasma canary token create --kind credential --base-url URL [--out PATH] [--name NAME]
 plasma canary token list
 plasma canary token remove ID [--delete-artifact]
 plasma canary serve [--host 127.0.0.1] [--port 8088] [--max-requests N]

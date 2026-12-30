@@ -4,6 +4,12 @@ The canonical history lives in
 [CHANGELOG.md](https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md).
 Highlights by release:
 
+## 1.35.0 — 2026-12-30
+
+- **Swarm defence (lake-less).** Host swarm detectors (`plasma swarm scan`: churn, fanout, scan, branching, local spray; wired into `watch` with peak-window dedupe); estate swarm intelligence in the ledger build/merge (`activity` 5-min histogram, `failures` by account/source, `edge` error sources; findings `estate_swarm_burst`, `estate_swarm_breadth`, `estate_spray_swarm`, `estate_spray_slow`, `estate_edge_fanout`); edge access-log ingest and probing detectors (`plasma edge ingest|scan`: enum, login, exploit, distributed); credential canary tokens (`--kind credential`); narrow `enforcement.auto_approve_findings` containment rules with `block_ip`/`kill_process` proposals for edge/estate/swarm findings; estate `indicators.json` propagation + `plasma swarm indicators`; read-only `plasma posture` readiness across detect/deceive/contain/treat; `plasma eval swarm` purple-team scenarios; `examples/plugins/linux-auth-sensor`.
+- **Tests.** 52 new tests in `tests/test_swarm.py`; 1180 collected; full suite, ruff and bandit (0 medium/high) pass.
+- **Docs.** `docs/swarm-defense.md`, CLI reference, help entries for every new command, website section, PDF addenda.
+
 ## 1.34.1 — 2026-12-28
 
 - **Jobs fix (found on the live Windows estate).** `job submit` workers now run the plasma subcommand through the submitting executable/interpreter instead of trying to exec it directly; `job submit --wait` no longer crashes with `TypeError: 'bool' object is not callable`; the Windows liveness probe uses `OpenProcess`/`GetExitCodeProcess` instead of `os.kill(pid, 0)` (which terminates the process on Windows); fixed a race where a fast job's terminal state could be overwritten with `running`; `job wait` timeouts return a clean envelope.

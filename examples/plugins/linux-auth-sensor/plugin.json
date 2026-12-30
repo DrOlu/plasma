@@ -1,0 +1,19 @@
+{
+ "api_version": "1.0",
+ "name": "linux-auth-sensor",
+ "version": "0.1.0",
+ "kind": "sensor",
+ "description": "bounded Linux auth.log (sshd/sudo) sensor for mixed estates",
+ "entrypoint": "sensor.py",
+ "runtime": "python",
+ "protocol": "ndjson-stdio",
+ "capabilities": [
+  "event.auth",
+  "event.process"
+ ],
+ "limits": {
+  "max_events": 500,
+  "max_line_bytes": 65536,
+  "timeout_seconds": 30
+ }
+}

@@ -185,7 +185,9 @@ separation, limits and signature verification.
 ## Samples
 
 `examples/plugins/` contains a sensor, a detector and a responder scaffolded
-by `plasma plugin new`, used by the unit tests and the estate drill.
+by `plasma plugin new`, plus `linux-auth-sensor` — a bounded Linux
+`auth.log` (sshd/sudo) sensor for mixed estates that feeds the swarm and
+estate detectors. They are used by the unit tests and the estate drill.
 
 ## Lifecycle
 

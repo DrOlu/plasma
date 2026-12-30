@@ -37,11 +37,13 @@ from . import (
     coverage,
     deep,
     drift,
+    edge,
     enforce,
     envelope,
     estate,
     evals,
     evals_agent,
+    evals_swarm,
     evidence,
     fim,
     fleet,
@@ -63,6 +65,7 @@ from . import (
     plugin_host,
     plugin_io,
     plugins,
+    posture,
     prevent,
     profile,
     protect,
@@ -70,6 +73,7 @@ from . import (
     sigma,
     statemachine,
     store,
+    swarm,
     tap,
     tenants,
     trace,
@@ -3718,6 +3722,93 @@ def cmd_eval_agent(args) -> int:
     return 0 if res.get("ok") else 1
 
 
+def cmd_eval_swarm(args) -> int:
+    res = evals_swarm.run(args.name)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_swarm_scan(args) -> int:
+    if not Path(args.events).exists():
+        _emit({"ok": False, "error": f"events store not found: {args.events}"})
+        return 1
+    try:
+        res = swarm.scan_store(args.events, max_rows=args.max_rows,
+                               window_minutes=args.window,
+                               short_window_minutes=args.short_window,
+                               host=args.host)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    _emit(res)
+    return 0
+
+
+def cmd_swarm_estate(args) -> int:
+    try:
+        ledger = estate.load(args.ledger)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    found = swarm.estate_findings(ledger)
+    _emit({"ok": True, "findings": found, "count": len(found),
+           "top_score": max((f["score"] for f in found), default=0),
+           "indicators": swarm.indicators(found)})
+    return 0
+
+
+def cmd_swarm_indicators(args) -> int:
+    try:
+        data = json.loads(Path(args.findings).read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    if isinstance(data, dict):
+        findings = data.get("findings") or []
+    elif isinstance(data, list):
+        findings = data
+    else:
+        findings = []
+    result = {"ok": True, "findings": len(findings)}
+    result.update(swarm.indicators(findings))
+    _emit(result)
+    return 0
+
+
+def cmd_edge_ingest(args) -> int:
+    if not Path(args.log).exists():
+        _emit({"ok": False, "error": f"log not found: {args.log}"})
+        return 1
+    try:
+        res = edge.ingest_log(args.log, args.events, host=args.host,
+                              max_lines=args.max_lines, fmt=args.fmt)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    _emit(res)
+    return 0
+
+
+def cmd_edge_scan(args) -> int:
+    if not Path(args.events).exists():
+        _emit({"ok": False, "error": f"events store not found: {args.events}"})
+        return 1
+    try:
+        res = edge.scan_store(args.events, max_rows=args.max_rows,
+                              window_minutes=args.window)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    _emit(res)
+    return 0
+
+
+def cmd_posture(args) -> int:
+    res = posture.assess(args.root, skip_host=args.offline)
+    _emit(res)
+    return 0
+
+
 def _audit_log_path(root) -> Path:
     return Path(root) / "serve" / "audit.jsonl"
 
@@ -3888,9 +3979,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     ct = cns.add_parser("token", help="native DNS and HTTP canary tokens")
     cts = ct.add_subparsers(dest="token_action", required=True)
-    ctc = cts.add_parser("create", help="create a DNS or HTTP token")
+    ctc = cts.add_parser(
+        "create", help="create a DNS, HTTP or credential canary token")
     ctc.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
-    ctc.add_argument("--kind", required=True, choices=["dns", "http"])
+    ctc.add_argument("--kind", required=True,
+                     choices=["dns", "http", "credential"])
     ctc.add_argument("--domain", default=None,
                      help="DNS suffix for a dns token, e.g. assets.internal")
     ctc.add_argument("--base-url", default=None,
@@ -4462,6 +4555,64 @@ def build_parser() -> argparse.ArgumentParser:
     estsy.add_argument("--loop", action="store_true")
     estsy.add_argument("--interval", type=int, default=300)
     estsy.set_defaults(func=cmd_estate_sync)
+
+
+    sw = sub.add_parser(
+        "swarm",
+        help="swarm-shaped behaviour: churn, fanout, scan, branching, spray")
+    sws = sw.add_subparsers(dest="swarm_action", required=True)
+    swsc = sws.add_parser(
+        "scan", help="scan the events store tail for host-level swarm behaviour")
+    swsc.add_argument("--events", required=True)
+    swsc.add_argument("--window", type=int,
+                      default=swarm.DEFAULT_WINDOW_MINUTES)
+    swsc.add_argument("--short-window", dest="short_window", type=int,
+                      default=swarm.SHORT_WINDOW_MINUTES)
+    swsc.add_argument("--max-rows", dest="max_rows", type=int, default=5000)
+    swsc.add_argument("--host", default=None)
+    swsc.set_defaults(func=cmd_swarm_scan)
+    swes = sws.add_parser(
+        "estate", help="swarm findings over a merged estate ledger")
+    swes.add_argument("--ledger", required=True)
+    swes.set_defaults(func=cmd_swarm_estate)
+    swin = sws.add_parser(
+        "indicators",
+        help="extract containment indicators from a findings JSON file")
+    swin.add_argument("--findings", required=True)
+    swin.set_defaults(func=cmd_swarm_indicators)
+
+    ed = sub.add_parser(
+        "edge",
+        help="reverse-proxy/WAF/IdP access logs: ingest + probing detectors")
+    eds = ed.add_subparsers(dest="edge_action", required=True)
+    edi = eds.add_parser(
+        "ingest", help="parse a bounded tail of an access log into the store")
+    edi.add_argument("log")
+    edi.add_argument("--events", required=True)
+    edi.add_argument("--host", default=None)
+    edi.add_argument("--fmt", default="auto",
+                     choices=["auto", "combined", "common", "apache",
+                              "nginx", "json"])
+    edi.add_argument("--max-lines", dest="max_lines", type=int,
+                     default=edge.DEFAULT_MAX_LINES)
+    edi.set_defaults(func=cmd_edge_ingest)
+    edsc = eds.add_parser(
+        "scan",
+        help="enumeration, login bursts, exploit payloads, distributed probes")
+    edsc.add_argument("--events", required=True)
+    edsc.add_argument("--window", type=int,
+                      default=edge.DEFAULT_WINDOW_MINUTES)
+    edsc.add_argument("--max-rows", dest="max_rows", type=int, default=5000)
+    edsc.set_defaults(func=cmd_edge_scan)
+
+    pos = sub.add_parser(
+        "posture",
+        help="swarm-defence posture: detect, deceive, contain, treat")
+    pos.add_argument("--root",
+                     default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    pos.add_argument("--offline", action="store_true",
+                     help="skip the host enforcement probe")
+    pos.set_defaults(func=cmd_posture)
 
     estst = ests.add_parser("status", help="estate ledger summary")
     estst.add_argument("--ledger", required=True)
@@ -5275,6 +5426,11 @@ def build_parser() -> argparse.ArgumentParser:
     evag.add_argument("--file", required=True)
     evag.add_argument("--root", default=None)
     evag.set_defaults(func=cmd_eval_agent)
+    evsw = evls.add_parser(
+        "swarm", help="run built-in swarm-defence purple-team scenarios")
+    evsw.add_argument("--name", action="append", default=None,
+                      help="run only these scenario names (repeatable)")
+    evsw.set_defaults(func=cmd_eval_swarm)
 
     aud = sub.add_parser("audit", help="agent activity audit (serve + ledger), filterable by session")
     aud.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")

@@ -1,0 +1,2484 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A lake-less Windows EDR: on-box sensors, on-device questions, and human-gated, reversible response. No log lake, no cloud, no blind trust.">
+      
+      
+      
+        <link rel="canonical" href="https://drolu.github.io/plasma/swarm-defense/">
+      
+      
+        <link rel="prev" href="../profile-anomaly/">
+      
+      
+        <link rel="next" href="../plugin-api/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Swarm defence - Plasma</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/raft.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#swarm-defence" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Plasma" class="md-header__button md-logo" aria-label="Plasma" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Plasma
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Swarm defence
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/DrOlu/plasma" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    DrOlu/plasma
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../getting-started/" class="md-tabs__link">
+          
+  
+  
+  Start
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../agent-native/" class="md-tabs__link">
+          
+  
+  
+  Agent
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../sensors/" class="md-tabs__link">
+          
+  
+  
+  Detect
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../response/" class="md-tabs__link">
+          
+  
+  
+  Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../compliance/" class="md-tabs__link">
+          
+  
+  
+  Trust
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Plasma" class="md-nav__button md-logo" aria-label="Plasma" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Plasma
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/DrOlu/plasma" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    DrOlu/plasma
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../enterprise-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enterprise deployment (AD)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment (MSI/GPO)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Agent
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent-native/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent-native operation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent-loops/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agentic loops
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../neuralosd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    neuralOSd orchestrator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../control-plane/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Control plane
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../state-machines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    State machines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detect
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Detect
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sensors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sensors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../detection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profile-anomaly/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiles and anomaly scores
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Swarm defence
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Swarm defence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#host-detectors-plasma-swarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Host detectors: plasma swarm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#estate-detectors-bursts-and-breadth-from-counts-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Estate detectors: bursts and breadth from counts only
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#edge-telemetry-plasma-edge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edge telemetry: plasma edge
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deception-credential-canaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deception: credential canaries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#containment-that-travels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Containment that travels
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Containment that travels">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#narrow-auto-approval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Narrow auto-approval
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#indicators-for-propagation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Indicators for propagation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#treatment-and-posture-plasma-posture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Treatment and posture: plasma posture
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#purple-team-yourself-plasma-eval-swarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Purple-team yourself: plasma eval swarm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mixed-estates-linux-auth-sensor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mixed estates: Linux auth sensor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-stays-out-of-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out of scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../plugin-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fim/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    File integrity (FIM)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sigma/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sigma conversion
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory scanning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../investigate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Investigation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DTrace tracing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../response/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Response
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../prevention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prevention and blocking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../intercept/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interception
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../estate-ledger/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Estate edge ledger
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../serve/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HTTP API (serve)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../atomic-smoke/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Atomic smoke test
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../update-signing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updates & signing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Trust
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../compliance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compliance evidence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../assurance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assurance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security-audit-1.24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security audit 1.24
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#host-detectors-plasma-swarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Host detectors: plasma swarm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#estate-detectors-bursts-and-breadth-from-counts-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Estate detectors: bursts and breadth from counts only
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#edge-telemetry-plasma-edge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edge telemetry: plasma edge
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deception-credential-canaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deception: credential canaries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#containment-that-travels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Containment that travels
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Containment that travels">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#narrow-auto-approval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Narrow auto-approval
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#indicators-for-propagation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Indicators for propagation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#treatment-and-posture-plasma-posture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Treatment and posture: plasma posture
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#purple-team-yourself-plasma-eval-swarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Purple-team yourself: plasma eval swarm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mixed-estates-linux-auth-sensor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mixed estates: Linux auth sensor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-stays-out-of-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out of scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="swarm-defence">Swarm defence<a class="headerlink" href="#swarm-defence" title="Permanent link">&para;</a></h1>
+<p>Autonomous attack frameworks — ARTEX, Strix and similar multi-agent tools —
+do not invent new Windows primitives. They automate old ones at machine speed:
+recon, enumeration, credential stuffing, exploitation, then the usual
+post-exploitation. Plasma answers on four layers, all lake-less:</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>What Plasma does</th>
+<th>Commands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Detect</strong></td>
+<td>host swarm behaviour over the bounded store tail</td>
+<td><code>plasma swarm scan</code>, <code>watch</code></td>
+</tr>
+<tr>
+<td><strong>Detect (estate)</strong></td>
+<td>breadth and bursts across the merged count ledger</td>
+<td><code>plasma estate sync</code>, <code>plasma swarm estate</code></td>
+</tr>
+<tr>
+<td><strong>Detect (edge)</strong></td>
+<td>access-log probing: enum, login bursts, exploit payloads, distributed</td>
+<td><code>plasma edge ingest</code>, <code>plasma edge scan</code></td>
+</tr>
+<tr>
+<td><strong>Deceive</strong></td>
+<td>canary files, DNS/HTTP/credential tokens, canary accounts</td>
+<td><code>plasma canary deploy</code>, <code>plasma canary token create --kind credential</code></td>
+</tr>
+<tr>
+<td><strong>Contain</strong></td>
+<td>narrow auto-approval for swarm/edge findings; indicators for propagation</td>
+<td><code>plasma enforce run</code>, <code>plasma swarm indicators</code></td>
+</tr>
+<tr>
+<td><strong>Treat</strong></td>
+<td>read-only posture across the layers + Windows enforcement points</td>
+<td><code>plasma posture</code>, <code>plasma prevent posture</code></td>
+</tr>
+</tbody>
+</table>
+<p>Nothing here ships events. Findings carry entities (pid, source, account,
+host, redacted shape labels) — never command lines or raw rows.</p>
+<h2 id="host-detectors-plasma-swarm">Host detectors: <code>plasma swarm</code><a class="headerlink" href="#host-detectors-plasma-swarm" title="Permanent link">&para;</a></h2>
+<p><code>plasma swarm scan --events &lt;store&gt;</code> slides a bounded window over the tail of
+the local store. Each actor (image, parent, source) yields at most one peak
+finding, so a long burst is one row, not a flood:</p>
+<table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Shape</th>
+<th>Threshold (default)</th>
+<th>Score</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>swarm_churn</code></td>
+<td>one image, many distinct <strong>command shapes</strong></td>
+<td>≥ 10 shapes, ≥ 10 rows in 10 min</td>
+<td>8</td>
+</tr>
+<tr>
+<td><code>swarm_fanout</code></td>
+<td>one image contacting many distinct destinations</td>
+<td>≥ 15 dest IPs in 10 min</td>
+<td>8</td>
+</tr>
+<tr>
+<td><code>swarm_scan</code></td>
+<td>one image touching many ports on many hosts</td>
+<td>≥ 12 ports on ≥ 4 dests in 5 min</td>
+<td>8</td>
+</tr>
+<tr>
+<td><code>swarm_branching</code></td>
+<td>one parent spawning many distinct children</td>
+<td>≥ 12 distinct children in 5 min</td>
+<td>7</td>
+</tr>
+<tr>
+<td><code>swarm_spray_local</code></td>
+<td>one source failing logons against many accounts</td>
+<td>≥ 6 accounts, ≥ 8 failures in 10 min</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<p>Command shapes are the same redacted labels the profile/anomaly layer stores
+(<code>powershell -command whoami /all</code>). Plasma's own binaries and suppressed
+rows are excluded. <code>watch</code> runs both the host swarm scan and the edge scan on
+every sweep, deduplicating by peak window (<code>watch-swarm-state.json</code>) so a
+long-lived burst does not re-alert.</p>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">swarm</span> <span class="n">scan</span> <span class="p">-</span><span class="n">-events</span> <span class="n">C</span><span class="p">:\</span><span class="n">ProgramData</span><span class="p">\</span><span class="n">Plasma</span><span class="p">\</span><span class="n">data</span><span class="p">\</span><span class="n">events</span><span class="p">.</span><span class="n">jsonl</span>
+<span class="n">plasma</span> <span class="n">watch</span> <span class="n">once</span>
+</code></pre></div>
+<h2 id="estate-detectors-bursts-and-breadth-from-counts-only">Estate detectors: bursts and breadth from counts only<a class="headerlink" href="#estate-detectors-bursts-and-breadth-from-counts-only" title="Permanent link">&para;</a></h2>
+<p>Each host ledger (<code>plasma estate build</code>) now carries three compact,
+mergeable blocks — still hash-sealed, still far below the size ceiling:</p>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>activity</code></td>
+<td>5-minute histogram of row counts for the window, zeros included, plus identity-failure counts</td>
+</tr>
+<tr>
+<td><code>failures</code></td>
+<td>failed logons (<code>4625</code>/<code>4771</code>/<code>4776</code>) by account and by source (source carries distinct users)</td>
+</tr>
+<tr>
+<td><code>edge</code></td>
+<td>access-log requests/errors and error counts per edge source</td>
+</tr>
+</tbody>
+</table>
+<p><code>plasma estate merge</code> sums activity buckets across hosts, records how many
+hosts were active per bucket and which hosts saw a burst above their own
+norm (≥ 30 rows and ≥ 4× their median bucket). <code>estate findings</code> and
+<code>plasma swarm estate --ledger estate/estate.json</code> then report:</p>
+<table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Meaning</th>
+<th>Score</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>estate_swarm_burst</code></td>
+<td>one 5-minute bucket far above the estate median (≥ 100 and ≥ 4×)</td>
+<td>8–9</td>
+</tr>
+<tr>
+<td><code>estate_swarm_breadth</code></td>
+<td>≥ 2 hosts each burst in the same bucket</td>
+<td>8</td>
+</tr>
+<tr>
+<td><code>estate_spray_swarm</code></td>
+<td>one source failed ≥ 5 accounts (or on ≥ 3 hosts) across the estate</td>
+<td>9</td>
+</tr>
+<tr>
+<td><code>estate_spray_slow</code></td>
+<td>one account failed on ≥ 3 hosts (low-and-slow probing)</td>
+<td>8</td>
+</tr>
+<tr>
+<td><code>estate_edge_fanout</code></td>
+<td>one edge source erroring ≥ 25 times across ≥ 3 edge hosts</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<p>These are exactly the shapes a swarm cannot hide: many attempts, many hosts,
+same few minutes, same source.</p>
+<h2 id="edge-telemetry-plasma-edge">Edge telemetry: <code>plasma edge</code><a class="headerlink" href="#edge-telemetry-plasma-edge" title="Permanent link">&para;</a></h2>
+<p>An EDR sees the host; autonomous pentesters spend most of their time on
+internet-facing apps. Ingest reverse-proxy / WAF / IdP logs into the same
+bounded store as <code>kind="http"</code> rows and detect the probing patterns there:</p>
+<div class="highlight"><pre><span></span><code>plasma edge ingest access.log --events data/events.jsonl --host edge1
+plasma edge scan --events data/events.jsonl --window 10
+</code></pre></div>
+<ul>
+<li><strong>Formats.</strong> nginx/apache combined (and common) lines, or JSON lines with
+  the usual aliases (<code>ts</code>/<code>time</code>/<code>@timestamp</code>, <code>src_ip</code>/<code>remote_addr</code>/<code>client_ip</code>,
+  <code>path</code>/<code>uri</code>/<code>url</code>/<code>request</code>, <code>status</code>/<code>status_code</code>, <code>user</code>/<code>username</code>,
+  <code>user_agent</code>/<code>ua</code>, <code>vhost</code>/<code>site</code>).</li>
+<li><strong>Bounded.</strong> Last 5,000 lines / 8 MB, deduplicated against the store tail.</li>
+<li><strong>Detectors.</strong></li>
+<li><code>edge_swarm_enum</code> — one source with ≥ 30 4xx responses across ≥ 20 distinct paths (score 8)</li>
+<li><code>edge_swarm_login</code> — one source with ≥ 10 failed login attempts (401/403/429) (score 9)</li>
+<li><code>edge_exploit_probe</code> — ≥ 3 requests with traversal / SQLi / XSS / JNDI / command-injection / sensitive-path payload shapes (score 8)</li>
+<li><code>edge_swarm_distributed</code> — ≥ 12 distinct sources producing ≥ 30 4xx errors in the window (score 8)</li>
+</ul>
+<p>Edge rows also feed the estate <code>edge</code> block: the same source erroring on
+several edge nodes is <code>estate_edge_fanout</code>.</p>
+<h2 id="deception-credential-canaries">Deception: credential canaries<a class="headerlink" href="#deception-credential-canaries" title="Permanent link">&para;</a></h2>
+<p><code>plasma canary token create --kind credential</code> creates an HTTP canary token
+and embeds its URL in a believable credential file — <code>.env</code>,
+<code>cloud-credentials.txt</code>, <code>api-keys.txt</code>, <code>deploy-notes.txt</code>, <code>vpn-portal.txt</code>
+or <code>service-account.txt</code> — planted where a credential-harvesting agent or
+human looks. Any request to the URL is recorded as a canary hit and becomes a
+score-8/10 finding on the next <code>watch</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">canary</span> <span class="n">token</span> <span class="n">create</span> <span class="p">-</span><span class="n">-kind</span> <span class="n">credential</span> <span class="p">-</span><span class="n">-base-url</span> <span class="n">http</span><span class="p">://</span><span class="n">collector</span><span class="p">:</span><span class="n">8088</span> <span class="p">-</span><span class="n">-name</span> <span class="p">.</span><span class="n">env</span> <span class="p">-</span><span class="n">-out</span> <span class="n">C</span><span class="p">:\</span><span class="n">Shares</span><span class="p">\</span><span class="n">Ops</span><span class="p">\.</span><span class="n">env</span>
+<span class="n">plasma</span> <span class="n">canary</span> <span class="n">serve</span> <span class="p">-</span><span class="n">-bind</span> <span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span> <span class="p">-</span><span class="n">-port</span> <span class="n">8088</span> <span class="p">-</span><span class="n">-allow-non-loopback</span>
+</code></pre></div>
+<p>Together with canary files, DNS/HTTP tokens and canary accounts, this is the
+cheap, high-signal tripwire layer against automated recon.</p>
+<h2 id="containment-that-travels">Containment that travels<a class="headerlink" href="#containment-that-travels" title="Permanent link">&para;</a></h2>
+<h3 id="narrow-auto-approval">Narrow auto-approval<a class="headerlink" href="#narrow-auto-approval" title="Permanent link">&para;</a></h3>
+<p><code>enforcement.auto_approve_findings</code> in <code>config.json</code> is a finding-type-scoped
+allowlist that works even when the action sits in <code>require_approval</code>. The
+default policy ships a narrow list:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"enforcement"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"auto_approve_findings"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"edge_swarm_login"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"block_ip"</span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"edge_exploit_probe"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"block_ip"</span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"edge_swarm_enum"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"block_ip"</span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"swarm_spray_local"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"block_ip"</span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"estate_spray_swarm"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"block_ip"</span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"swarm_churn"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"kill_process"</span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"swarm_scan"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"kill_process"</span><span class="p">},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"finding"</span><span class="p">:</span><span class="w"> </span><span class="s2">"swarm_fanout"</span><span class="p">,</span><span class="w"> </span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"kill_process"</span><span class="p">}</span>
+<span class="w">  </span><span class="p">]}}</span>
+</code></pre></div>
+<p>Every guard still applies: <code>min_score</code> (default 9, so at default policy the
+score-9 <code>edge_swarm_login</code> and <code>estate_spray_swarm</code> may act while score-8
+findings stay denied until an operator lowers the bar), the per-run action
+cap, cooldown, the kill switch, and plan-gated reversible actuate actions
+(both <code>block_ip</code> and <code>kill_process</code> are undoable). <code>plasma enforce run</code>
+proposes for <code>edge_*</code> (block the source IP), <code>estate_spray_swarm</code> /
+<code>estate_source_fanout</code> / <code>estate_edge_fanout</code> (block the source) and
+<code>swarm_*</code> findings with a pid (kill the process).</p>
+<h3 id="indicators-for-propagation">Indicators for propagation<a class="headerlink" href="#indicators-for-propagation" title="Permanent link">&para;</a></h3>
+<p><code>estate findings</code> now includes an <code>indicators</code> object, and <code>estate sync</code>
+writes it next to <code>findings.json</code> as <code>indicators.json</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"sources"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="s2">"203.0.113.50"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"estate_spray_swarm"</span><span class="p">,</span>
+<span class="w">              </span><span class="nt">"score"</span><span class="p">:</span><span class="w"> </span><span class="mi">9</span><span class="p">,</span><span class="w"> </span><span class="nt">"hosts"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"WS1"</span><span class="p">,</span><span class="w"> </span><span class="s2">"WS2"</span><span class="p">]}],</span>
+<span class="w"> </span><span class="nt">"hashes"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"users"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"hosts"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<span class="w"> </span><span class="nt">"suggested_actions"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"sources"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"block_ip"</span><span class="p">],</span><span class="w"> </span><span class="nt">"hashes"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"quarantine_file"</span><span class="p">],</span>
+<span class="w">                       </span><span class="nt">"users"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"disable_user"</span><span class="p">],</span><span class="w"> </span><span class="nt">"hosts"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"isolate_host"</span><span class="p">]},</span>
+<span class="w"> </span><span class="nt">"count"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">}</span>
+</code></pre></div>
+<p><code>plasma swarm indicators --findings estate/findings.json</code> re-derives the same
+view from any findings file. That artefact is the propagation unit: a desk or
+another host's control loop can act on the swarm's shared infrastructure
+without any events leaving the estate.</p>
+<h2 id="treatment-and-posture-plasma-posture">Treatment and posture: <code>plasma posture</code><a class="headerlink" href="#treatment-and-posture-plasma-posture" title="Permanent link">&para;</a></h2>
+<p><code>plasma posture</code> is a read-only readiness check across the four layers, and
+each gap comes with the command that closes it:</p>
+<ul>
+<li><strong>detect</strong> — the event store is fresh, swarm/edge detectors ready;</li>
+<li><strong>deceive</strong> — canary files, tokens (incl. credential), canary accounts;</li>
+<li><strong>contain</strong> — enforcement armed, <code>auto_approve_findings</code> configured, kill switch released;</li>
+<li><strong>treat</strong> — Windows enforcement points from <code>prevent posture</code> (WDAC, Controlled Folder Access, Network Protection, ASR, vulnerable driver blocklist).</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">posture</span>              <span class="c"># full check (Windows host probe included)</span>
+<span class="n">plasma</span> <span class="n">posture</span> <span class="p">-</span><span class="n">-offline</span>    <span class="c"># skip the host probe</span>
+</code></pre></div>
+<p><code>score</code> is the percentage of the four layers that are ready (0–100).</p>
+<h2 id="purple-team-yourself-plasma-eval-swarm">Purple-team yourself: <code>plasma eval swarm</code><a class="headerlink" href="#purple-team-yourself-plasma-eval-swarm" title="Permanent link">&para;</a></h2>
+<p>Ten deterministic, offline scenarios modelled on agentic kill chains:
+clean-host quiet check, command churn, fan-out + port scan, orchestration
+branching, local spray, a three-host estate burst + breadth + distributed
+spray with indicators, an edge enum/login/exploit/distributed burst, an
+access-log ingest round-trip, a credential canary trip and the policy layer's
+containment proposals.</p>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">eval</span> <span class="n">swarm</span>
+<span class="n">plasma</span> <span class="n">eval</span> <span class="n">swarm</span> <span class="p">-</span><span class="n">-name</span> <span class="n">credential_canary</span>
+</code></pre></div>
+<p>Exits 0 only when every scenario holds; runs in CI and on the estate.</p>
+<h2 id="mixed-estates-linux-auth-sensor">Mixed estates: Linux auth sensor<a class="headerlink" href="#mixed-estates-linux-auth-sensor" title="Permanent link">&para;</a></h2>
+<p><code>examples/plugins/linux-auth-sensor</code> is a bounded sensor plugin that parses
+<code>/var/log/auth.log</code> (sshd failures/acceptances, sudo) into the same
+normalized events the Windows identity collector emits, so a Linux host feeds
+<code>swarm_spray_local</code> and the estate ledger through the plugin host:</p>
+<div class="highlight"><pre><span></span><code>plasma<span class="w"> </span>plugin<span class="w"> </span>install<span class="w"> </span>examples/plugins/linux-auth-sensor<span class="w"> </span>--allow-unsigned
+plasma<span class="w"> </span>plugin<span class="w"> </span><span class="nb">enable</span><span class="w"> </span>linux-auth-sensor
+<span class="nv">PLASMA_AUTH_LOG</span><span class="o">=</span>/var/log/auth.log<span class="w"> </span>plasma<span class="w"> </span>plugin<span class="w"> </span>run<span class="w"> </span>linux-auth-sensor<span class="w"> </span>--events<span class="w"> </span>data/events.jsonl
+</code></pre></div>
+<h2 id="what-stays-out-of-scope">What stays out of scope<a class="headerlink" href="#what-stays-out-of-scope" title="Permanent link">&para;</a></h2>
+<p>Plasma hardens and detects the host and edge side of an agentic intrusion; it
+does not replace a WAF/ASM for the application layer, and a pentest tool
+running entirely in its own sandbox against a target app never touches a
+Plasma-instrumented host until it lands. Within that boundary the detectors,
+deception, containment and posture above are all deterministic, on-device and
+reversible — no lake, no cloud, no kernel driver.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/DrOlu/plasma" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["search.suggest", "search.highlight", "navigation.tabs", "navigation.sections", "content.code.copy", "content.code.annotate"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.34.1</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.35.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.34.1</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.35.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1128 tests</span>
+<span class="raft-badge">1180 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -179,13 +179,25 @@ Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
 
+## What's new in 1.35.0
+
+- **Swarm defence.** New deterministic detectors for agentic attack tools (ARTEX, Strix and similar swarms), all lake-less:
+  - **Host swarm scan.** `plasma swarm scan` reports `swarm_churn` (one image, ≥10 distinct command shapes), `swarm_fanout` (≥15 destinations), `swarm_scan` (≥12 ports on ≥4 hosts), `swarm_branching` (≥12 distinct children from one parent) and `swarm_spray_local` (≥6 accounts failed in 10 min) over the bounded store tail; `watch` runs it every sweep with dedupe.
+  - **Estate swarm intelligence.** Host ledgers carry a 5-minute `activity` histogram, `failures` by account/source and `edge` error counts; the merge finds `estate_swarm_burst`, `estate_swarm_breadth`, `estate_spray_swarm`, `estate_spray_slow` and `estate_edge_fanout`.
+  - **Edge probing.** `plasma edge ingest` parses nginx/apache or JSON access logs into the local store; `plasma edge scan` detects `edge_swarm_enum`, `edge_swarm_login`, `edge_exploit_probe` and `edge_swarm_distributed`.
+  - **Credential canaries.** `plasma canary token create --kind credential` plants a believable credential file (`.env`, cloud-credentials.txt, …) embedding a live HTTP token URL; any use is a hit.
+  - **Containment that travels.** `enforcement.auto_approve_findings` — a narrow finding→action list (score 9 by default: edge login/exploit/enum and estate spray → `block_ip`; swarm churn/scan/fanout → `kill_process` when the policy score allows) under the existing caps, cooldown and kill switch. `estate findings`/`sync` produce `indicators.json` for propagation; `plasma swarm indicators` re-derives it.
+  - **Posture + purple team.** `plasma posture` scores detect/deceive/contain/treat readiness with the command for every gap; `plasma eval swarm` runs ten offline swarm scenarios.
+  - **Mixed estates.** `examples/plugins/linux-auth-sensor` parses Linux `auth.log` (sshd/sudo) into the same event shapes so Linux hosts feed `swarm_spray_local` and the estate ledger.
+- **Tests.** 52 new tests (1180 collected). Full suite, ruff and bandit (0 medium/high) pass.
+
 ## What's new in 1.34.1
 
 - **Detached jobs actually run on Windows and POSIX.** `plasma job submit` now executes its plasma subcommand through the same executable/interpreter that submitted it (previously the worker tried to exec `inbox`/`estate` directly and every job failed with "The system cannot find the file specified").
 - **`job submit --wait` works.** The `wait` flag no longer shadows the wait helper (previously `TypeError: 'bool' object is not callable`).
 - **Windows job liveness probe no longer kills the job.** `os.kill(pid, 0)` on Windows calls `TerminateProcess`, so `job status`/`job wait` could terminate a running job; the probe now uses `OpenProcess` + `GetExitCodeProcess`.
 - **Fast-job race fixed.** The parent no longer overwrites a terminal state with `running` if the worker finished before the pid was recorded.
-- **`job wait` timeout envelope** is returned cleanly instead of a nested error object. 1128 tests.
+- **`job wait` timeout envelope** is returned cleanly instead of a nested error object. 1180 tests.
 
 ## What's new in 1.34.0
 
