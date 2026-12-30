@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .authstatus import is_failure, is_success
 from .query import _load_rows
 
 SCHEMA = 1
@@ -55,8 +56,6 @@ ESTATE_MAX_FAILURE_USERS = 500
 ESTATE_MAX_FAILURE_SOURCES = 200
 ESTATE_MAX_EDGE_SOURCES = 200
 ESTATE_MAX_BURST_HOSTS = 200
-FAILURE_IDS = frozenset({4625, 4771, 4776})
-SUCCESS_IDS = frozenset({4624, 4768})
 # Decayed failure memory: weights halve every 6h over a 24h lookback, so a
 # low-and-slow spray spread over hours still surfaces without keeping events.
 FAILURE_DECAY_HALF_LIFE_HOURS = 6
@@ -83,16 +82,9 @@ def _now() -> str:
 
 
 def _stamp(value) -> datetime | None:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    from .timeparse import parse_iso_datetime
+    stamp = parse_iso_datetime(value)
+    return stamp.astimezone(timezone.utc) if stamp is not None else None
 
 
 def _user(value) -> str | None:
@@ -185,6 +177,8 @@ def build(events_path, host: str | None = None, role: str = "member",
     activity_failures: Counter = Counter()
     failures_by_user: Counter = Counter()
     failures_by_source: Counter = Counter()
+    failure_source_first: dict[str, datetime] = {}
+    failure_source_last: dict[str, datetime] = {}
     failure_pairs: dict[str, Counter] = defaultdict(Counter)
     failure_total = 0
     edge_requests = 0
@@ -197,8 +191,8 @@ def build(events_path, host: str | None = None, role: str = "member",
     success_total = 0
     success_sources: dict[str, dict] = {}
 
-    def _add_decay(stamp, failure_id, failure_row):
-        if failure_id not in FAILURE_IDS or stamp < decay_start or stamp > end:
+    def _add_decay(stamp, failure_row):
+        if not is_failure(failure_row) or stamp < decay_start or stamp > end:
             return
         age_hours = max(0.0, (end - stamp).total_seconds() / 3600.0)
         weight = 0.5 ** (age_hours / FAILURE_DECAY_HALF_LIFE_HOURS)
@@ -224,14 +218,14 @@ def build(events_path, host: str | None = None, role: str = "member",
         if stamp < start:
             if is_identity:
                 identity_before_window = True
-            _add_decay(stamp, event_id, row)
+            _add_decay(stamp, row)
             continue
         used += 1
         last_event = stamp if last_event is None else max(last_event, stamp)
         kinds[kind] += 1
         bucket = str(int(stamp.timestamp()) // bucket_seconds)
         activity_rows[bucket] += 1
-        if event_id in FAILURE_IDS:
+        if is_failure(row):
             failure_total += 1
             activity_failures[bucket] += 1
             failed_account = _user(row.get("user"))
@@ -240,10 +234,16 @@ def build(events_path, host: str | None = None, role: str = "member",
             failed_source = str(row.get("dest_ip") or "").strip()[:45]
             if failed_source:
                 failures_by_source[failed_source] += 1
+                first = failure_source_first.get(failed_source)
+                last = failure_source_last.get(failed_source)
+                if first is None or stamp < first:
+                    failure_source_first[failed_source] = stamp
+                if last is None or stamp > last:
+                    failure_source_last[failed_source] = stamp
                 if failed_account:
                     failure_pairs[failed_source][failed_account] += 1
-            _add_decay(stamp, event_id, row)
-        if event_id in SUCCESS_IDS:
+            _add_decay(stamp, row)
+        if is_success(row):
             success_total += 1
             success_source = str(row.get("dest_ip") or "").strip()[:45]
             if success_source:
@@ -347,8 +347,16 @@ def build(events_path, host: str | None = None, role: str = "member",
             "count": failure_total,
             "by_user": _top(failures_by_user, MAX_FAILURE_USERS),
             "by_source": {
-                source: {"count": int(count),
-                         "users": _top(failure_pairs.get(source, Counter()), 10)}
+                source: {
+                    "count": int(count),
+                    **({"first": failure_source_first[source].isoformat()
+                        .replace("+00:00", "Z")}
+                       if source in failure_source_first else {}),
+                    **({"last": failure_source_last[source].isoformat()
+                        .replace("+00:00", "Z")}
+                       if source in failure_source_last else {}),
+                    "users": _top(failure_pairs.get(source, Counter()), 10),
+                }
                 for source, count in sorted(
                     failures_by_source.items(),
                     key=lambda item: (-item[1], item[0]))[:MAX_FAILURE_SOURCES]
@@ -470,6 +478,39 @@ def save(path, ledger: dict) -> dict:
             "bytes": target.stat().st_size, "host": signed.get("host")}
 
 
+def _stamp_is_newer(candidate, existing) -> bool:
+    """Compare generated_at tolerantly across Z/+00:00/mixed spellings."""
+    candidate_stamp = _stamp(candidate)
+    existing_stamp = _stamp(existing)
+    if candidate_stamp is not None and existing_stamp is not None:
+        return candidate_stamp >= existing_stamp
+    if candidate_stamp is not None:
+        return True
+    if existing_stamp is not None:
+        return False
+    return str(candidate or "") >= str(existing or "")
+
+
+def _iso_min(current, candidate):
+    candidate_stamp = _stamp(candidate)
+    if candidate_stamp is None:
+        return current
+    current_stamp = _stamp(current)
+    if current_stamp is None or candidate_stamp < current_stamp:
+        return str(candidate)
+    return current
+
+
+def _iso_max(current, candidate):
+    candidate_stamp = _stamp(candidate)
+    if candidate_stamp is None:
+        return current
+    current_stamp = _stamp(current)
+    if current_stamp is None or candidate_stamp > current_stamp:
+        return str(candidate)
+    return current
+
+
 def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
           now: datetime | None = None) -> dict:
     """Merge host ledgers into one estate ledger, replacing older copies."""
@@ -482,8 +523,8 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
         if not host:
             raise ValueError("ledger has no host")
         existing = by_host.get(host)
-        if existing is None or str(ledger.get("generated_at") or "") >= str(
-                existing.get("generated_at") or ""):
+        if existing is None or _stamp_is_newer(ledger.get("generated_at"),
+                                               existing.get("generated_at")):
             by_host[host] = ledger
     users: dict[str, dict] = {}
     processes: Counter = Counter()
@@ -586,9 +627,15 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
             if value <= 0:
                 continue
             target = failures_by_source.setdefault(
-                str(source), {"count": 0, "hosts": set(), "users": set()})
+                str(source), {"count": 0, "hosts": set(), "users": set(),
+                              "first": None, "last": None})
             target["count"] += value
             target["hosts"].add(host)
+            if isinstance(entry, dict):
+                target["first"] = _iso_min(target.get("first"),
+                                           entry.get("first"))
+                target["last"] = _iso_max(target.get("last"),
+                                          entry.get("last"))
             if isinstance(users_for_source, dict):
                 target["users"].update(str(name) for name in users_for_source
                                        if name)
@@ -652,12 +699,8 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
                 target["count"] += int(entry.get("count") or 0)
             except (TypeError, ValueError):
                 pass
-            first = entry.get("first")
-            last = entry.get("last")
-            if first and (target["first"] is None or first < target["first"]):
-                target["first"] = first
-            if last and (target["last"] is None or last > target["last"]):
-                target["last"] = last
+            target["first"] = _iso_min(target.get("first"), entry.get("first"))
+            target["last"] = _iso_max(target.get("last"), entry.get("last"))
             target["hosts"].add(host)
             for user, count in _table(entry.get("users")).items():
                 try:
@@ -752,11 +795,16 @@ def _merged_failures(by_user: dict[str, dict[str, int]],
             by_source.items(),
             key=lambda item: (-item[1]["count"], item[0]))[
             :ESTATE_MAX_FAILURE_SOURCES]:
-        ordered_sources[source] = {
+        item = {
             "count": int(entry["count"]),
             "hosts": sorted(entry["hosts"])[:20],
             "users": sorted(entry["users"])[:20],
         }
+        if entry.get("first"):
+            item["first"] = entry["first"]
+        if entry.get("last"):
+            item["last"] = entry["last"]
+        ordered_sources[source] = item
     return {
         "count": sum(entry["count"] for entry in ordered_sources.values()),
         "by_user": ordered_users,

@@ -29,7 +29,6 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 DEFAULT_WINDOW = 1800          # 30 minutes, seconds
@@ -102,15 +101,10 @@ def load_inventory(path) -> list[dict]:
 def _parse_ts(text):
     if not text:
         return None
-    try:
-        ts = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if ts.tzinfo is None:
-        # offset-less timestamps (older sensor builds, hand-written answers)
-        # are treated as UTC so they can be compared against aware ones
-        ts = ts.replace(tzinfo=timezone.utc)
-    return ts
+    # offset-less / 7-digit-fraction timestamps normalise to UTC inside
+    # parse_iso_datetime (older sensor builds, hand-written answers).
+    from .timeparse import parse_iso_datetime
+    return parse_iso_datetime(text)
 
 
 def _rows_from_text(text, cap):

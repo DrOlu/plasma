@@ -24,6 +24,11 @@ KNOWN_PROVIDERS = {
     "dotnet": "Microsoft-Windows-DotNETRuntime",
     "schannel": "Microsoft-Windows-Schannel",
     "security": "Microsoft-Windows-Security-Auditing",
+    "kernel-process": "Microsoft-Windows-Kernel-Process",
+    "kernel-network": "Microsoft-Windows-Kernel-Network",
+    "kernel-registry": "Microsoft-Windows-Kernel-Registry",
+    "kernel-file": "Microsoft-Windows-Kernel-File",
+    "etwti": "Microsoft-Windows-Threat-Intelligence",
 }
 KNOWN_SEVERITIES = {"low", "medium", "high", "critical"}
 

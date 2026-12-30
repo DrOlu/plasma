@@ -18,7 +18,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import flock
+from . import agentstate, flock
 
 SCHEMA = 1
 MAX_ROWS = 5000
@@ -48,12 +48,30 @@ def _load(root) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
+        agentstate.preserve_corrupt(path)
         return _empty()
     if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
+        agentstate.preserve_corrupt(path)
         return _empty()
+    rows = []
+    for row in data["rows"]:
+        if not isinstance(row, dict):
+            continue
+        try:
+            row["seq"] = int(row.get("seq") or 0)
+        except (TypeError, ValueError):
+            continue
+        if row["seq"] <= 0:
+            continue
+        rows.append(row)
+    data["rows"] = rows
+    max_seq = max((r["seq"] for r in rows), default=0)
+    try:
+        next_seq = int(data.get("next_seq") or 0)
+    except (TypeError, ValueError):
+        next_seq = 0
+    data["next_seq"] = max(next_seq, max_seq + 1)
     data.setdefault("schema", SCHEMA)
-    data.setdefault("next_seq", 1 + max(
-        (int(r.get("seq") or 0) for r in data["rows"]), default=0))
     return data
 
 
@@ -213,9 +231,22 @@ def _active_claim(row: dict, consumer: str, now: float) -> bool:
     for holder, claim in (row.get("claims") or {}).items():
         if holder == consumer:
             continue
-        until = float((claim or {}).get("until") or 0)
+        try:
+            until = float((claim or {}).get("until") or 0)
+        except (TypeError, ValueError):
+            continue
         if until > now:
             return True
+    return False
+
+
+def _any_active_claim(row: dict, now: float) -> bool:
+    for claim in (row.get("claims") or {}).values():
+        try:
+            if float((claim or {}).get("until") or 0) > now:
+                return True
+        except (TypeError, ValueError):
+            continue
     return False
 
 
@@ -231,10 +262,18 @@ def pull(root, consumer: str = "agent", cursor: int = 0,
     with flock.locked(inbox_path(root)):
         data = _load(root)
         rows = data["rows"]
-        claimed, last_seq = [], int(cursor or 0)
+        cursor_int = int(cursor or 0)
+        claimed, last_seq = [], cursor_int
         for row in sorted(rows, key=lambda r: int(r.get("seq") or 0)):
             seq = int(row.get("seq") or 0)
-            if seq <= last_seq:
+            if seq <= cursor_int:
+                # Released (nacked) rows stay claimable even after the
+                # caller's cursor moved past them; permanent skipping made
+                # nack a silent starvation.
+                if row.get("acked") or not row.get("nacks") or \
+                        _any_active_claim(row, now):
+                    continue
+            elif seq <= last_seq:
                 continue
             if consumer in (row.get("acked") or {}):
                 continue
@@ -243,7 +282,7 @@ def pull(root, consumer: str = "agent", cursor: int = 0,
             row.setdefault("claims", {})[consumer] = {
                 "until": round(now + lease, 3), "at": _now()}
             claimed.append(json.loads(json.dumps(row)))
-            last_seq = seq
+            last_seq = max(last_seq, seq)
             if len(claimed) >= limit:
                 break
         if claimed:

@@ -97,6 +97,35 @@ def assess(root, host_posture=None, skip_host: bool = False,
                    "burst, breadth, spray, edge fanout; edge: enum, login, "
                    "exploit, distributed"),
     })
+    try:
+        from . import coverage as coverage_mod
+        from . import tap as tap_mod
+        try:
+            sensors_dir = coverage_mod._repo_sensors()
+        except FileNotFoundError:
+            sensors_dir = None
+        rules = (tap_mod.load_rules(sensors_dir / "plasma-tap-rules.json")
+                 if sensors_dir else [])
+        etwti = tap_mod.etwti_status()
+        kernel_rules = sum(1 for r in rules
+                           if str(r.get("provider", "")).startswith("kernel-"))
+        etwti_rules = sum(1 for r in rules if r.get("provider") == "etwti")
+        controls.append({
+            "control": "telemetry_depth",
+            "state": "kernel-ready" if kernel_rules else "gap-only",
+            "detail": (f"tap rules={len(rules)} kernel={kernel_rules} "
+                       f"etwti={etwti_rules}; ETW-TI: "
+                       f"{'eligible' if etwti.get('eligible') else 'gated'} "
+                       f"({etwti.get('protection')})"),
+        })
+        if not etwti.get("eligible"):
+            recommendations.append(
+                "ETW-TI needs an ELAM-signed antimalware PPL consumer; use "
+                "`plasma tap run --providers kernel` for driverless kernel "
+                "telemetry")
+    except (OSError, ValueError, ImportError) as exc:
+        controls.append({"control": "telemetry_depth", "state": "unknown",
+                         "detail": str(exc)[:120]})
 
     # --- deceive ----------------------------------------------------------
     canaries = 0
@@ -205,6 +234,35 @@ def assess(root, host_posture=None, skip_host: bool = False,
         recommendations.append(
             "plasma control killswitch status   # release when the incident "
             "is over")
+    try:
+        from . import edgepush
+        targets, cfg_errors = edgepush.configured_targets(root)
+        push_state = edgepush._load_state(root).get("targets", {})
+        failing = []
+        for target in targets:
+            record = push_state.get(target["name"]) or {}
+            if record.get("ok") is False or record.get("in_sync") is False:
+                failing.append(target["name"])
+        ctrl_state = ("configured" if targets and not failing and not cfg_errors
+                      else "attention" if targets else "none")
+        detail = f"{len(targets)} target(s)"
+        if failing:
+            detail += f", failing: {','.join(failing)}"
+        if cfg_errors:
+            detail += f", config errors: {len(cfg_errors)}"
+        controls.append({"control": "blocklist_push", "state": ctrl_state,
+                         "detail": detail})
+        if not targets:
+            recommendations.append(
+                "configure blocklist.targets (nginx/haproxy/iis/"
+                "windows_firewall/crowdsec) so blocklist changes reach the "
+                "edge automatically")
+        elif failing or cfg_errors:
+            gaps.append("blocklist push has failing targets or config errors")
+            recommendations.append("plasma edge blocklist push --apply")
+    except (OSError, ValueError, ImportError) as exc:
+        controls.append({"control": "blocklist_push", "state": "unknown",
+                         "detail": str(exc)[:120]})
 
     # --- treat ------------------------------------------------------------
     host = host_posture

@@ -292,7 +292,8 @@ def normalize_logon(row: dict, host: str) -> dict:
     ts = str(row.get("ts") or "").strip()
     if not ts:
         raise ValueError("logon record has no timestamp")
-    failed = (eid in (4625, 4771, NTLM_ID) and not _status_ok(row)) or eid == 4625
+    failed = eid == 4625 or (
+        eid in (4768, 4771, NTLM_ID) and not _status_ok(row))
     severity = ("medium" if failed else SEVERITY_BY_ID.get(eid, "info"))
     event = {
         "ts": ts,

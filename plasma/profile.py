@@ -24,7 +24,7 @@ import re
 import socket
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import timezone
 from pathlib import Path
 
 from .query import _load_rows, parse_time
@@ -84,16 +84,9 @@ def _clip(value, limit: int) -> str:
 
 
 def _row_time(row: dict):
-    text = str(row.get("ts") or "").strip()
-    if not text:
-        return None
-    try:
-        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
-    return stamp.astimezone(timezone.utc)
+    from .timeparse import parse_iso_datetime
+    stamp = parse_iso_datetime(row.get("ts"))
+    return stamp.astimezone(timezone.utc) if stamp is not None else None
 
 
 def _image(row: dict) -> str:

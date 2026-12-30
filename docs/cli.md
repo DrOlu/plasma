@@ -169,10 +169,35 @@ chased. Scripts emit `tid` for estate portability.
 ```text
 plasma tap list
 plasma tap selftest [--rules FILE] [--tap-exe PATH]
-plasma tap run [--providers LIST] [--for DURATION] [--max-matches N] [--out-dir DIR]
+plasma tap run [--providers LIST] [--for DURATION] [--max-matches N] [--out-dir DIR] [--events FILE]
+plasma tap etwti [--probe] [--for DURATION] [--events FILE]
+plasma tap collect --matches FILE --events FILE [--host H]
 ```
 
-Bounded live ETW window. Exit 3 = the session could not start.
+Bounded live ETW window. `--providers` accepts a comma list or group:
+`gap` (powershell, wmi, dns), `kernel` (kernel-process, kernel-network,
+kernel-registry, kernel-file), plus `dotnet`, `schannel`, `etwti`, and full
+provider names. Kernel providers are consumed from an elevated user-mode
+session (no driver) with narrowed keywords; matches normalise to process /
+image_load / network / registry / file events. Exit 3 = the session could
+not start (no admin rights, or ETW-TI gated without an ELAM/PPL consumer).
+`tap etwti` is a read-only eligibility report (provider present, admin,
+process protection level, eligible); `--probe` opens a bounded ETW-TI trace.
+
+### state
+
+```text
+plasma state machines
+plasma state audit [--root PATH]
+```
+
+`machines` prints every explicit and implicit workflow state machine (name,
+states, initial/terminal states, transitions). `audit` is read-only: it
+checks `state/update.json`, `enforce-journal.jsonl`, `blocklist.json`,
+`inbox.json`, `jobs/jobs.json`, `edge-follow-state.json`,
+`watch-heartbeat.json`, `edgepush-state.json` and `indicators.json` under
+`--root` for unknown states, malformed rows and a broken heartbeat digest
+chain; exit 2 when any issue is found.
 
 ### deep
 
@@ -205,7 +230,12 @@ plasma swarm indicators --findings findings.json [--sign-key PEM] [--verify-key 
 plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--max-lines N] [--trusted-proxy CIDR ...] [--root R]
 plasma edge scan --events FILE [--window N] [--max-rows N]
 plasma edge follow LOG [--root PATH] [--host H] [--fmt F] [--window N] [--trusted-proxy CIDR ...] [--loop --interval S] [--no-ingest]
-plasma edge blocklist list|add VALUE [--reason R] [--score N] [--ttl MIN]|remove VALUE|export [--format cidr|nginx|iis|json]|expire [--root PATH]
+plasma edge blocklist list|add VALUE [--reason R] [--score N] [--ttl MIN]|remove VALUE|expire [--root PATH]
+plasma edge blocklist export [--format cidr|nginx|iis|haproxy|crowdsec|nftables|ipset|json] [--root PATH]
+plasma edge blocklist push [--target NAME[,NAME]] [--apply] [--reason TEXT] [--root PATH]
+plasma edge blocklist verify [--target NAME] [--root PATH]
+plasma edge blocklist restore --target NAME [--apply] [--root PATH]
+plasma edge blocklist targets [--root PATH]
 plasma posture [--root PATH] [--offline]
 plasma watch heartbeat [--root PATH] [--max-age MIN] [--write]
 plasma enforce expire [--apply] | enforce renew --id N [--minutes M]
@@ -216,8 +246,17 @@ plasma eval swarm [--name SCENARIO ...]
 
 Swarm-shaped behaviour for autonomous attack tools: host detectors read the
 bounded store tail; estate detectors read the merged hash-sealed count
-ledger; edge detectors read ingested access-log rows. `posture` reports
-readiness across detect, deceive, contain and treat. See
+ledger; edge detectors read ingested access-log rows. `blocklist push`
+reconciles the active blocklist into `config.json` `blocklist.targets`
+(nginx, haproxy, crowdsec, windows_firewall, iis): dry-run by default,
+deterministic content, atomic write + backup + test/reload rollback for file
+targets, diff + verification query for firewall/appcmd targets, kill-switch
+gated, state in `edgepush-state.json`, journal in `edgepush-journal.jsonl`.
+`verify` is a read-only drift check (exit 0 in sync, 2 drifted/missing, 1
+config error); `restore --apply` puts the previous applied state back;
+`enforce` auto-syncs configured targets after an automatic `block_ip`,
+auto-undo and renewal. `posture` reports readiness across detect, deceive,
+contain and treat (with `telemetry_depth` and `blocklist_push` controls). See
 [Swarm defence](swarm-defense.md).
 
 ### canary

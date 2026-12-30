@@ -1,13 +1,18 @@
 {
   "version": 1,
-  "description": "Plasma ETW tap rules. Deterministic, manifest-verified, bundled. Security-channel audit events are covered by `plasma identity pull` (Event Log API) — audit events are not re-emitted to realtime ETW.",
+  "description": "Plasma ETW tap rules. Deterministic, manifest-verified, bundled. Security-channel audit events are covered by `plasma identity pull` (Event Log API) \u2014 audit events are not re-emitted to realtime ETW.",
   "providers": {
     "powershell": "Microsoft-Windows-PowerShell",
     "wmi": "Microsoft-Windows-WMI-Activity",
     "dns": "Microsoft-Windows-DNS-Client",
     "dotnet": "Microsoft-Windows-DotNETRuntime",
     "schannel": "Microsoft-Windows-Schannel",
-    "security": "Microsoft-Windows-Security-Auditing"
+    "security": "Microsoft-Windows-Security-Auditing",
+    "kernel-process": "Microsoft-Windows-Kernel-Process",
+    "kernel-network": "Microsoft-Windows-Kernel-Network",
+    "kernel-registry": "Microsoft-Windows-Kernel-Registry",
+    "kernel-file": "Microsoft-Windows-Kernel-File",
+    "etwti": "Microsoft-Windows-Threat-Intelligence"
   },
   "rules": [
     {
@@ -319,6 +324,266 @@
       "severity": "low",
       "technique": "T1071.001",
       "fidelity": "low"
+    },
+    {
+      "name": "kp-process-from-temp",
+      "provider": "kernel-process",
+      "event_id": 1,
+      "field": "ImageName",
+      "substr": "\\Temp\\",
+      "severity": "medium",
+      "technique": "T1204.002",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kp-process-from-appdata-temp",
+      "provider": "kernel-process",
+      "event_id": 1,
+      "field": "ImageName",
+      "substr": "\\AppData\\Local\\Temp\\",
+      "severity": "medium",
+      "technique": "T1204.002",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kp-process-from-public",
+      "provider": "kernel-process",
+      "event_id": 1,
+      "field": "ImageName",
+      "substr": "\\Users\\Public\\",
+      "severity": "medium",
+      "technique": "T1204.002",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kp-image-load-temp",
+      "provider": "kernel-process",
+      "event_id": 5,
+      "field": "ImageName",
+      "substr": "\\Temp\\",
+      "severity": "medium",
+      "technique": "T1574.002",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kp-image-load-public",
+      "provider": "kernel-process",
+      "event_id": 5,
+      "field": "ImageName",
+      "substr": "\\Users\\Public\\",
+      "severity": "medium",
+      "technique": "T1574.002",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kp-image-load-downloads",
+      "provider": "kernel-process",
+      "event_id": 5,
+      "field": "ImageName",
+      "substr": "\\Downloads\\",
+      "severity": "medium",
+      "technique": "T1574.002",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kf-create-public",
+      "provider": "kernel-file",
+      "event_id": 12,
+      "field": "FileName",
+      "substr": "\\Users\\Public\\",
+      "severity": "medium",
+      "technique": "T1105",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kf-create-startup",
+      "provider": "kernel-file",
+      "event_id": 12,
+      "field": "FileName",
+      "substr": "\\Start Menu\\Programs\\Startup\\",
+      "severity": "high",
+      "technique": "T1547.001",
+      "fidelity": "high"
+    },
+    {
+      "name": "kf-delete-shadow-info",
+      "provider": "kernel-file",
+      "event_id": 26,
+      "field": "FileName",
+      "substr": "\\System Volume Information\\",
+      "severity": "medium",
+      "technique": "T1490",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kr-run-key",
+      "provider": "kernel-registry",
+      "event_id": 5,
+      "field": "KeyName",
+      "substr": "\\CurrentVersion\\Run",
+      "severity": "high",
+      "technique": "T1547.001",
+      "fidelity": "high"
+    },
+    {
+      "name": "kr-ifeo",
+      "provider": "kernel-registry",
+      "event_id": 5,
+      "field": "KeyName",
+      "substr": "\\Image File Execution Options\\",
+      "severity": "high",
+      "technique": "T1546.012",
+      "fidelity": "high"
+    },
+    {
+      "name": "kr-winlogon",
+      "provider": "kernel-registry",
+      "event_id": 5,
+      "field": "KeyName",
+      "substr": "\\Windows NT\\CurrentVersion\\Winlogon",
+      "severity": "high",
+      "technique": "T1547.004",
+      "fidelity": "high"
+    },
+    {
+      "name": "kr-service-imagepath",
+      "provider": "kernel-registry",
+      "event_id": 5,
+      "field": "=ValueName",
+      "substr": "ImagePath",
+      "severity": "medium",
+      "technique": "T1543.003",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kn-connect-metadata",
+      "provider": "kernel-network",
+      "event_id": 12,
+      "field": "daddr",
+      "substr": "169.254.169.254",
+      "severity": "high",
+      "technique": "T1552.005",
+      "fidelity": "high"
+    },
+    {
+      "name": "kn-connect-port-4444",
+      "provider": "kernel-network",
+      "event_id": 12,
+      "field": "=dport",
+      "substr": "4444",
+      "severity": "medium",
+      "technique": "T1571",
+      "fidelity": "medium"
+    },
+    {
+      "name": "etwti-allocvm-remote",
+      "provider": "etwti",
+      "event_id": 1,
+      "field": "",
+      "substr": "",
+      "severity": "high",
+      "technique": "T1055",
+      "fidelity": "high"
+    },
+    {
+      "name": "etwti-protectvm-remote",
+      "provider": "etwti",
+      "event_id": 2,
+      "field": "",
+      "substr": "",
+      "severity": "high",
+      "technique": "T1055",
+      "fidelity": "high"
+    },
+    {
+      "name": "etwti-mapview-remote",
+      "provider": "etwti",
+      "event_id": 3,
+      "field": "",
+      "substr": "",
+      "severity": "high",
+      "technique": "T1055",
+      "fidelity": "high"
+    },
+    {
+      "name": "etwti-queueuserapc-remote",
+      "provider": "etwti",
+      "event_id": 4,
+      "field": "",
+      "substr": "",
+      "severity": "high",
+      "technique": "T1055",
+      "fidelity": "high"
+    },
+    {
+      "name": "etwti-setthreadcontext-remote",
+      "provider": "etwti",
+      "event_id": 5,
+      "field": "",
+      "substr": "",
+      "severity": "high",
+      "technique": "T1055",
+      "fidelity": "high"
+    },
+    {
+      "name": "etwti-readvm-remote",
+      "provider": "etwti",
+      "event_id": 13,
+      "field": "",
+      "substr": "",
+      "severity": "high",
+      "technique": "T1003.001",
+      "fidelity": "high"
+    },
+    {
+      "name": "etwti-writevm-remote",
+      "provider": "etwti",
+      "event_id": 14,
+      "field": "",
+      "substr": "",
+      "severity": "high",
+      "technique": "T1055",
+      "fidelity": "high"
+    },
+    {
+      "name": "etwti-suspend-thread",
+      "provider": "etwti",
+      "event_id": 15,
+      "field": "",
+      "substr": "",
+      "severity": "medium",
+      "technique": "T1055",
+      "fidelity": "medium"
+    },
+    {
+      "name": "etwti-driver-load",
+      "provider": "etwti",
+      "event_id": 29,
+      "field": "",
+      "substr": "",
+      "severity": "medium",
+      "technique": "T1014",
+      "fidelity": "medium"
+    },
+    {
+      "name": "etwti-driver-unload",
+      "provider": "etwti",
+      "event_id": 30,
+      "field": "",
+      "substr": "",
+      "severity": "medium",
+      "technique": "T1014",
+      "fidelity": "medium"
+    },
+    {
+      "name": "ps-encoded-command-long",
+      "provider": "powershell",
+      "event_id": 4104,
+      "field": "ScriptBlockText",
+      "substr": "-EncodedCommand",
+      "severity": "medium",
+      "technique": "T1027",
+      "fidelity": "medium"
     }
   ]
 }

@@ -25,7 +25,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import flock
+from . import agentstate, flock
 
 SCHEMA = 1
 DEFAULT_EXPIRES_MINUTES = 60
@@ -35,7 +35,7 @@ DEFAULT_MAX_ROWS = 5000
 DEFAULT_MAX_BYTES = 1_000_000
 TOKEN_PREFIX = "pls_"
 HOUR_SECONDS = 3600
-MAX_CALL_LOG = 500
+MAX_CALL_LOG = 5000
 
 
 def _now() -> str:
@@ -70,10 +70,21 @@ def _load(root) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
+        agentstate.preserve_corrupt(path)
         return {"schema": SCHEMA, "next": 1, "tokens": {}}
     if not isinstance(data, dict) or not isinstance(data.get("tokens"), dict):
+        agentstate.preserve_corrupt(path)
         return {"schema": SCHEMA, "next": 1, "tokens": {}}
-    data.setdefault("next", len(data["tokens"]) + 1)
+    highest = 0
+    for tid in data["tokens"]:
+        text = str(tid)
+        if text.startswith("tok-") and text[4:].isdigit():
+            highest = max(highest, int(text[4:]))
+    try:
+        next_id = int(data.get("next") or 0)
+    except (TypeError, ValueError):
+        next_id = 0
+    data["next"] = max(next_id, highest + 1, len(data["tokens"]) + 1)
     return data
 
 
@@ -84,7 +95,9 @@ def _save(root, data: dict) -> None:
     tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n",
                    encoding="utf-8")
     try:
-        os.chmod(path, 0o600)
+        # chmod the temp file before replace: chmodding the destination
+        # after replace protected the old file and left the new one 0644.
+        os.chmod(tmp, 0o600)
     except OSError:
         pass
     os.replace(tmp, path)
@@ -123,7 +136,8 @@ def issue(root, label: str = "agent", allow=None, deny=None,
             "read_only": bool(read_only),
             "tenant": tenant,
             "budget": {
-                "calls_per_hour": max(1, int(calls_per_hour)),
+                "calls_per_hour": max(1, min(int(calls_per_hour),
+                                             MAX_CALL_LOG)),
                 "actions": max(0, int(actions)),
                 "max_rows": max(1, int(max_rows)),
                 "max_bytes": max(1024, int(max_bytes)),
@@ -191,7 +205,8 @@ def consume(root, token_id: str, action: bool = False) -> dict:
         usage = record.setdefault("usage", {"calls": [], "actions": 0})
         calls = [float(t) for t in usage.get("calls") or []
                  if now - float(t) < HOUR_SECONDS]
-        limit = int(budget.get("calls_per_hour") or DEFAULT_CALLS_PER_HOUR)
+        limit = min(int(budget.get("calls_per_hour") or DEFAULT_CALLS_PER_HOUR),
+                    MAX_CALL_LOG)
         if action:
             used = int(usage.get("actions") or 0)
             allowed = int(budget.get("actions") or 0)

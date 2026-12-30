@@ -23,5 +23,10 @@
       "required": false,
       "mode": "on-demand"
     }
+  },
+  "blocklist": {
+    "allowlist": [],
+    "default_ttl_minutes": 60,
+    "targets": []
   }
 }

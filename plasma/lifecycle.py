@@ -64,18 +64,124 @@ APPROVAL = Machine(
 
 ENFORCE = Machine(
     name="enforce",
-    states=("dry-run", "pending_approval", "applied", "refused", "failed",
-            "skipped"),
+    states=("dry-run", "pending_approval", "denied", "approval_claimed",
+            "approved", "applied", "renewed", "auto_undo", "refused",
+            "failed", "skipped"),
     initial="dry-run",
-    terminal=("applied", "refused", "failed", "skipped"),
+    terminal=("denied", "refused", "failed", "skipped", "auto_undo"),
     transitions={
-        "dry-run": ("pending_approval", "applied", "refused", "failed",
-                    "skipped"),
-        "pending_approval": ("applied", "refused", "failed", "skipped"),
-        "applied": (),
+        "dry-run": ("pending_approval", "denied", "applied", "refused",
+                    "failed", "skipped"),
+        "pending_approval": ("approval_claimed", "approved", "applied",
+                             "denied", "refused", "failed", "skipped"),
+        "approval_claimed": ("approved", "applied", "failed", "refused"),
+        "approved": ("applied", "failed", "refused"),
+        "denied": (),
+        "applied": ("renewed", "auto_undo"),
+        "renewed": ("renewed", "auto_undo"),
+        "auto_undo": (),
         "refused": (),
         "failed": (),
         "skipped": (),
+    },
+)
+
+# ---------------------------------------------------------------------------
+# Implicit state machines (previously status fields / state files only)
+# ---------------------------------------------------------------------------
+
+BLOCKLIST_ENTRY = Machine(
+    name="blocklist_entry",
+    states=("active", "expired", "removed"),
+    initial="active",
+    terminal=("expired", "removed"),
+    transitions={
+        "active": ("expired", "removed"),
+        "expired": ("removed",),
+        "removed": (),
+    },
+)
+
+EDGE_FOLLOW_LOG = Machine(
+    name="edge_follow_log",
+    states=("new", "streaming", "rotated", "reset", "error"),
+    initial="new",
+    terminal=("error",),
+    transitions={
+        "new": ("streaming", "reset", "error"),
+        "streaming": ("streaming", "rotated", "reset", "error"),
+        "rotated": ("reset", "streaming"),
+        "reset": ("streaming", "error"),
+        "error": (),
+    },
+)
+
+HEARTBEAT_CHAIN = Machine(
+    name="heartbeat_chain",
+    states=("missing", "genesis", "chained", "stale", "tampered", "future"),
+    initial="missing",
+    transitions={
+        "missing": ("genesis", "stale"),
+        "genesis": ("chained", "stale", "tampered", "future"),
+        "chained": ("chained", "stale", "tampered", "future"),
+        "stale": ("chained", "tampered", "future"),
+        "tampered": (),
+        "future": ("chained", "stale", "tampered"),
+    },
+)
+
+INBOX_ROW = Machine(
+    name="inbox_row",
+    states=("new", "claimed", "released", "acked", "parked"),
+    initial="new",
+    terminal=("acked", "parked"),
+    transitions={
+        "new": ("claimed", "parked", "acked"),
+        "claimed": ("acked", "released", "parked"),
+        "released": ("claimed", "parked", "acked"),
+        "acked": (),
+        "parked": (),
+    },
+)
+
+JOB = Machine(
+    name="job",
+    states=("queued", "running", "succeeded", "failed", "cancelled", "lost"),
+    initial="queued",
+    terminal=("succeeded", "failed", "cancelled", "lost"),
+    transitions={
+        "queued": ("running", "failed", "cancelled"),
+        "running": ("succeeded", "failed", "cancelled", "lost"),
+        "succeeded": (),
+        "failed": (),
+        "cancelled": (),
+        "lost": (),
+    },
+)
+
+EDGE_PUSH_TARGET = Machine(
+    name="edge_push_target",
+    states=("new", "applied", "in_sync", "drifted", "failed", "restored"),
+    initial="new",
+    transitions={
+        "new": ("applied", "in_sync", "failed"),
+        "applied": ("applied", "in_sync", "drifted", "failed", "restored"),
+        "in_sync": ("applied", "in_sync", "drifted", "failed", "restored"),
+        "drifted": ("applied", "in_sync", "failed", "restored"),
+        "failed": ("applied", "in_sync", "failed", "restored"),
+        "restored": ("applied", "in_sync", "drifted", "failed"),
+    },
+)
+
+INDICATOR_BUNDLE = Machine(
+    name="indicator_bundle",
+    states=("unsigned", "signed", "verified", "tampered"),
+    initial="unsigned",
+    transitions={
+        "unsigned": ("signed",),
+        "signed": ("verified", "tampered"),
+        "verified": ("tampered",),
+        "tampered": (),
     },
 )
 
@@ -324,6 +430,135 @@ def tenant_state(present: bool) -> str:
 def ring_state(ring: str | None) -> str:
     value = str(ring or "").strip().lower()
     return value if value in RING.states else "unassigned"
+
+
+def blocklist_state(entry: dict, now: float | None = None) -> str:
+    import time as _time
+    if not isinstance(entry, dict):
+        return "removed"
+    try:
+        expires = float(entry.get("expires_epoch") or 0)
+    except (TypeError, ValueError):
+        return "expired"
+    return "expired" if expires <= (_time.time() if now is None else now) else "active"
+
+
+def inbox_state(row: dict, consumer: str | None = None,
+                now: float | None = None) -> str:
+    import time as _time
+    if not isinstance(row, dict):
+        return "new"
+    now = _time.time() if now is None else now
+    acked = row.get("acked") if isinstance(row.get("acked"), dict) else {}
+    nacks = row.get("nacks") if isinstance(row.get("nacks"), dict) else {}
+    if consumer is not None and consumer in acked:
+        return "parked" if int(nacks.get(consumer) or 0) >= 3 else "acked"
+    if consumer is None and acked:
+        if any(int(value or 0) >= 3 for value in nacks.values()):
+            return "parked"
+        return "acked"
+    claims = row.get("claims") if isinstance(row.get("claims"), dict) else {}
+    for holder, claim in claims.items():
+        if consumer is not None and holder != consumer:
+            continue
+        try:
+            until = float((claim or {}).get("until") or 0)
+        except (TypeError, ValueError):
+            until = 0
+        if until > now:
+            return "claimed"
+    if nacks:
+        return "released"
+    return "new"
+
+
+def job_state(row: dict) -> str:
+    if not isinstance(row, dict):
+        return "failed"
+    status = str(row.get("state") or "")
+    return status if status in JOB.states else "failed"
+
+
+def edge_follow_state(previous: dict | None, rotated: bool = False,
+                      error: bool = False) -> str:
+    if error:
+        return "error"
+    if not isinstance(previous, dict) or not previous:
+        return "new"
+    if rotated:
+        return "reset"
+    return "streaming"
+
+
+def heartbeat_state(report: dict) -> str:
+    if not isinstance(report, dict):
+        return "missing"
+    if not report.get("exists"):
+        return "missing"
+    if not report.get("chain_ok"):
+        return "tampered"
+    if report.get("future"):
+        return "future"
+    if not report.get("fresh"):
+        return "stale"
+    try:
+        seq = int(report.get("seq") or 0)
+    except (TypeError, ValueError):
+        seq = 0
+    return "chained" if seq > 1 else "genesis"
+
+
+def edge_push_state(record: dict | None, verify_state: str | None = None) -> str:
+    if verify_state:
+        mapping = {"in_sync": "in_sync", "missing": "drifted",
+                   "drifted": "drifted", "error": "failed",
+                   "unknown": "drifted"}
+        if verify_state in mapping:
+            return mapping[verify_state]
+    if not isinstance(record, dict) or not record:
+        return "new"
+    if record.get("restored_at"):
+        return "restored"
+    if record.get("ok") is False:
+        return "failed"
+    if record.get("in_sync") is False:
+        return "drifted"
+    if record.get("ok") is True:
+        if record.get("checked_at") and record.get("checked_at") != record.get(
+                "applied_at"):
+            return "in_sync"
+        return "applied"
+    return "new"
+
+
+def indicator_bundle_state(bundle: dict, verified: bool | None = None) -> str:
+    if not isinstance(bundle, dict) or not bundle.get("signature"):
+        return "unsigned"
+    if verified is True:
+        return "verified"
+    if verified is False:
+        return "tampered"
+    return "signed"
+
+
+MACHINES = (
+    SERVE_REQUEST, PLAN, APPROVAL, ENFORCE, PREVENT, WHIDS, FIM, CANARY,
+    DRIFT, IDENTITY_SCHEDULE, CAPTURE, FLEET, KILLSWITCH, TENANT, RING,
+    BLOCKLIST_ENTRY, EDGE_FOLLOW_LOG, HEARTBEAT_CHAIN, INBOX_ROW, JOB,
+    EDGE_PUSH_TARGET, INDICATOR_BUNDLE,
+)
+
+
+def machine_catalog() -> list[dict]:
+    """Serialisable inventory of every named workflow state machine."""
+    return [{
+        "name": machine.name,
+        "states": list(machine.states),
+        "initial": machine.initial,
+        "terminal": list(machine.terminal),
+        "transitions": {state: list(targets)
+                        for state, targets in machine.transitions.items()},
+    } for machine in MACHINES]
 
 
 def require(machine: Machine, current: str, target: str) -> None:

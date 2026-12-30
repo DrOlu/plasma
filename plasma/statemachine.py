@@ -40,9 +40,10 @@ def state_path(root, name: str) -> Path:
 
 def load(root, machine: Machine) -> dict:
     data = agentstate.read_json(state_path(root, machine.name), {}) or {}
-    if data.get("state") not in machine.states:
+    if not isinstance(data, dict) or data.get("state") not in machine.states:
         data = {"state": machine.initial, "history": []}
-    data.setdefault("history", [])
+    if not isinstance(data.get("history"), list):
+        data["history"] = []
     return data
 
 

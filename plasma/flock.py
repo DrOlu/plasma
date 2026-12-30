@@ -27,6 +27,7 @@ def locked(path, timeout: float = LOCK_TIMEOUT_SECONDS):
     lock = Path(str(path) + ".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + timeout
+    token = f"{os.getpid()}:{time.time():.6f}"
     fd = None
     while fd is None:
         try:
@@ -46,7 +47,7 @@ def locked(path, timeout: float = LOCK_TIMEOUT_SECONDS):
                 raise LockTimeout(f"could not acquire lock {lock}")
             time.sleep(0.02)
     try:
-        os.write(fd, str(os.getpid()).encode("ascii"))
+        os.write(fd, token.encode("ascii"))
         yield lock
     finally:
         try:
@@ -54,6 +55,9 @@ def locked(path, timeout: float = LOCK_TIMEOUT_SECONDS):
         except OSError:
             pass
         try:
-            lock.unlink()
+            # Only remove the lock file if it is still ours: after a stale
+            # reclaim another process can own a new file at the same path.
+            if lock.read_text(encoding="ascii", errors="replace") == token:
+                lock.unlink()
         except OSError:
             pass

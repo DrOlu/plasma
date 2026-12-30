@@ -2278,10 +2278,13 @@ event <code>score</code>.</p>
 (schema 1.0.0) followed by a reinstall; regexes are validated by tests that
 compile every expression <strong>and</strong> assert positive/negative behavior.</p>
 <h2 id="tap-rules-live-windows">Tap rules (live windows)<a class="headerlink" href="#tap-rules-live-windows" title="Permanent link">&para;</a></h2>
-<p>31 rules for PowerShell script blocks, WMI persistence, DNS tunnels, .NET
-assembly loads and more. They only exist while <code>plasma tap run</code> is alive.
-Rules are rendered into the 7-field pipe format the C++ tap consumes, with
-fields validated against pipes and newlines.</p>
+<p>57 rules for PowerShell script blocks, WMI persistence, DNS tunnels, .NET
+assembly loads, kernel process/image/network/registry/file events and the
+gated ETW-TI injection primitives. They only exist while <code>plasma tap run</code> is
+alive. Rules are rendered into the 7-field pipe format the C++ tap consumes,
+with fields validated against pipes and newlines; the highest-severity
+matching rule wins per event and a bounded buffer keeps matches prioritised
+by severity. See <a href="../sensors/#etw-tap-the-on-demand-microphone">Sensors</a>.</p>
 <h2 id="detector-plugins">Detector plugins<a class="headerlink" href="#detector-plugins" title="Permanent link">&para;</a></h2>
 <p>A detector plugin runs over a bounded event tail and prints findings:</p>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">plugin</span> <span class="n">run</span> <span class="n">acme-detector</span> <span class="p">-</span><span class="n">-since</span> <span class="n">1h</span> <span class="p">-</span><span class="n">-max-rows</span> <span class="n">5000</span>

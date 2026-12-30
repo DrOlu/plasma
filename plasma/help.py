@@ -608,9 +608,12 @@ into the event store.""",
 _add("tap list", _c(
     "list the ETW providers the tap can subscribe to",
     """Print the reviewed provider allowlist with the event areas each one
-covers. This is the menu used by `tap run --providers`.""",
+covers: gap providers (PowerShell, WMI-Activity, DNS, .NET, Schannel),
+kernel manifest providers consumable from an elevated user-mode session
+(Kernel-Process, Kernel-Network, Kernel-Registry, Kernel-File) and the
+gated ETW-TI provider. Also reports ETW-TI eligibility for this host.""",
     [("List", "plasma tap list")],
-    see_also=["tap run", "tap selftest"],
+    see_also=["tap run", "tap selftest", "tap etwti"],
 ))
 
 _add("tap selftest", _c(
@@ -638,13 +641,41 @@ unattended infinite capture.
 session could not start.""",
     [
         ("Short explicit window", "plasma tap run --for 30s"),
-        ("Specific providers and store", "plasma tap run --providers Microsoft-Windows-Sysmon,Microsoft-Windows-Security-Auditing --for 60s --events events.jsonl"),
+        ("Kernel telemetry window", "plasma tap run --providers kernel --for 60s --events events.jsonl"),
+        ("Gap plus kernel providers", "plasma tap run --providers gap,kernel-process --for 60s"),
         ("Keep raw matches", "plasma tap run --for 30s --out-dir .\\tap-out --max-matches 5000"),
     ],
     safety=LOCAL_WRITE + "; " + PRIVILEGED,
-    notes=["--providers takes a comma-separated list from `tap list`.",
+    notes=["--providers takes a comma-separated list from `tap list` or a group: gap | kernel.",
+           "Kernel providers need Administrator but no kernel driver; keywords are narrowed (process+image, TCP connect, registry writes, file create/delete).",
            "The tap requires Administrator; the installer provisions it."],
-    see_also=["tap list", "tap collect", "trace"],
+    see_also=["tap list", "tap collect", "tap etwti", "trace"],
+))
+
+_add("tap etwti", _c(
+    "report ETW-TI (Threat-Intelligence) eligibility; optional live probe",
+    """Microsoft-Windows-Threat-Intelligence is the kernel ETW provider that
+sees remote memory allocation, thread-context changes, APC queueing and
+process-memory reads. Subscribing to it requires an ELAM-signed
+antimalware PPL consumer; Plasma ships no kernel driver, so a normal
+user-mode process is reported as ineligible.
+
+This command is read-only by default: it checks whether the provider is
+registered, whether the current process is an antimalware PPL consumer
+(ProcessProtectionInformation) and whether the account is elevated. With
+--probe it opens a bounded ETW-TI trace (2s default) and reports the
+sidecar's honest result (exit 3 when the session cannot be enabled).
+Use `--providers kernel` for driverless kernel-sourced telemetry now.""",
+    [
+        ("Check eligibility", "plasma tap etwti"),
+        ("Probe a bounded ETW-TI window", "plasma tap etwti --probe --for 2s"),
+    ],
+    safety=LOCAL_WRITE + "; " + PRIVILEGED,
+    notes=["ETW-TI rules (allocvm/protectvm/mapview/queueuserapc/setthreadcontext/"
+           "readvm/writevm/suspend/driver load) are shipped and match-all on event id.",
+           "A PPL-wrapped research consumer (e.g. PPLRunner) can run the same "
+           "tap binary under its signed wrapper; that is not shipped."],
+    see_also=["tap run", "tap list", "trace"],
 ))
 
 _add("tap collect", _c(
@@ -659,6 +690,40 @@ collection and analysis happen on different machines.""",
     ],
     safety=LOCAL_WRITE,
     see_also=["tap run", "store", "chain"],
+))
+
+_add("state", _c(
+    "workflow state machines: inventory and read-only audit",
+    """Every Plasma workflow is described as a small explicit state machine:
+the update machine persisted under state/update.json plus the classifiers
+for enforce actions (incl. denied/claimed/approved/renewed/auto-undo),
+blocklist entries, edge-follow log state, the watch heartbeat chain, inbox
+rows (new/claimed/released/acked/parked), jobs, edge push targets and signed
+indicator bundles. `state machines` prints the catalog; `state audit` checks
+persisted state on disk for unknown states and malformed files without
+changing anything.""",
+    [("List machines", "plasma state machines"),
+     ("Audit state", "plasma state audit --root .plasma")],
+    safety=READ_ONLY,
+    see_also=["lifecycle", "enforce status", "watch heartbeat"],
+))
+
+_add("state machines", _c(
+    "list every explicit and implicit workflow state machine",
+    "Prints each machine's name, states, initial/terminal states and allowed transitions as JSON.",
+    [("List", "plasma state machines")],
+    safety=READ_ONLY,
+))
+
+_add("state audit", _c(
+    "read-only audit of persisted state against the state machines",
+    """Inspects state/update.json, enforce-journal.jsonl, blocklist.json,
+inbox.json, jobs/jobs.json, edge-follow-state.json, watch-heartbeat.json,
+edgepush-state.json and indicators.json under --root. Unknown states,
+malformed rows and a broken heartbeat digest chain are reported as issues;
+exit 2 when any issue is found. Never mutates state.""",
+    [("Audit", "plasma state audit --root .plasma")],
+    safety=READ_ONLY,
 ))
 
 _add("trace", _c(
@@ -4179,13 +4244,20 @@ _add("edge blocklist", _c(
     """A bounded local list of IP/CIDR entries with a TTL (default 60 min),
 refused when the value is invalid, wider than /8, or overlaps the configured
 allowlist (blocklist.allowlist, default config edge.allowlist). Exported in
-the formats an edge device understands: nginx deny, IIS ipSecurity, CIDR or
-JSON. enforce adds automatic block_ip targets here and removes them when an
-auto-undo fires.""",
+the formats an edge device understands: nginx deny, IIS ipSecurity, HAProxy
+src -f, CrowdSec decisions CSV, nftables/ipset, CIDR or JSON.
+
+`push` closes the loop: it reconciles the list into configured enforcement
+points (nginx/IIS/Windows firewall/HAProxy/CrowdSec), dry-run by default and
+backed up/reversible. enforce adds automatic block_ip targets here, removes
+them on auto-undo, and re-pushes configured targets in the same loop.""",
     [("List", "plasma edge blocklist list"),
      ("Add", "plasma edge blocklist add 203.0.113.9 --reason 'edge login' --ttl 30"),
+     ("Preview a push", "plasma edge blocklist push"),
+     ("Apply a push", "plasma edge blocklist push --apply"),
      ("Export for nginx", "plasma edge blocklist export --format nginx")],
     safety=LOCAL_WRITE,
+    see_also=["edge blocklist push", "edge blocklist verify", "enforce run"],
 ))
 
 _add("edge blocklist list", _c(
@@ -4208,9 +4280,14 @@ _add("edge blocklist remove", _c(
 ))
 _add("edge blocklist export", _c(
     "render the blocklist for an edge device",
-    "Formats: cidr, nginx (deny lines), iis (ipSecurity XML), json. Only unexpired entries are exported.",
+    """Formats: cidr, nginx (deny lines), iis (ipSecurity XML), haproxy (one
+value per line for `src -f`), crowdsec (decisions CSV for `cscli decisions
+import`), nftables (table/sets), ipset (restore script), json. Only active,
+non-allowlisted entries are exported.""",
     [("nginx", "plasma edge blocklist export --format nginx"),
-     ("IIS", "plasma edge blocklist export --format iis")],
+     ("IIS", "plasma edge blocklist export --format iis"),
+     ("HAProxy", "plasma edge blocklist export --format haproxy"),
+     ("CrowdSec", "plasma edge blocklist export --format crowdsec")],
     safety=READ_ONLY,
 ))
 _add("edge blocklist expire", _c(
@@ -4218,6 +4295,59 @@ _add("edge blocklist expire", _c(
     "Removes entries whose TTL elapsed and reports the removed values.",
     [("Expire", "plasma edge blocklist expire")],
     safety=LOCAL_WRITE,
+))
+_add("edge blocklist push", _c(
+    "reconcile the blocklist into configured edge enforcement points",
+    """Push the active blocklist to each configured target from
+config.json `blocklist.targets` (nginx, haproxy, crowdsec, windows_firewall,
+iis) — dry-run unless --apply.
+
+File targets (nginx, haproxy, crowdsec): deterministic content, atomic write,
+backup, optional test_cmd then reload_cmd; any failure restores the previous
+file. windows_firewall reconciles `<rule>*` inbound block rules and verifies
+via Get-NetFirewallAddressFilter; iis applies the ipSecurity diff through
+appcmd and verifies the collection. The kill switch blocks every apply.
+State lives in edgepush-state.json and every apply/restore is journaled in
+edgepush-journal.jsonl under --root.""",
+    [("Preview all targets", "plasma edge blocklist push"),
+     ("Apply one target", "plasma edge blocklist push --target edge-nginx --apply"),
+     ("List targets", "plasma edge blocklist targets")],
+    safety=HOST_WRITE + "; dry-run by default, backup + test/reload + rollback, reversible with restore",
+    notes=["Configure targets in config.json under blocklist.targets.",
+           "nginx target also needs the generated file included once in nginx.conf (include /etc/nginx/conf.d/*.conf; is typical).",
+           "enforce auto-syncs configured targets after an automatic block_ip or auto-undo."],
+    see_also=["edge blocklist targets", "edge blocklist verify", "edge blocklist restore", "enforce run"],
+))
+_add("edge blocklist verify", _c(
+    "drift-check configured edge targets against the active blocklist",
+    """Read-only check: file targets compare rendered content byte-for-byte;
+windows_firewall and iis run a read-only query and compare the desired set.
+Exit 0 when every target is in sync, 2 when any is missing/drifted, 1 on
+configuration errors.""",
+    [("Verify all", "plasma edge blocklist verify"),
+     ("Verify one target", "plasma edge blocklist verify --target edge-nginx")],
+    safety=READ_ONLY,
+    see_also=["edge blocklist push", "edge blocklist targets"],
+))
+_add("edge blocklist restore", _c(
+    "restore a target's previous applied state",
+    """Dry-run by default. With --apply, file targets restore the backup written
+before the last apply (or remove the file if it did not exist) and run
+test/reload; API targets re-apply the previous entry list. Use this to roll
+back a bad push without touching blocklist.json.""",
+    [("Preview restore", "plasma edge blocklist restore --target edge-nginx"),
+     ("Apply restore", "plasma edge blocklist restore --target edge-nginx --apply")],
+    safety=HOST_WRITE + "; dry-run by default, restores backup and reloads",
+    see_also=["edge blocklist push", "edge blocklist verify"],
+))
+_add("edge blocklist targets", _c(
+    "list configured blocklist targets and their last push state",
+    """Shows each enabled target from config.json blocklist.targets with its
+last ok/error, applied count, timestamp and backup path, plus any config
+validation errors.""",
+    [("List targets", "plasma edge blocklist targets")],
+    safety=READ_ONLY,
+    see_also=["edge blocklist push", "edge blocklist verify"],
 ))
 
 _add("enforce expire", _c(

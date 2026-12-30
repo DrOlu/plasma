@@ -24,6 +24,7 @@ Design guarantees (born from the Sentinel lockout incident):
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -94,12 +95,30 @@ def _plan_fresh(ts) -> bool:
 # ---------------------------------------------------------------------------
 
 def _v_ip(t):
-    if not _IS_IP.match(t):
-        raise ValueError(f"not an IPv4 address: {t}")
-    octets = [int(o) for o in t.split(".")]
-    if any(o > 255 for o in octets):
-        raise ValueError(f"not an IPv4 address: {t}")
-    if octets[0] in (0, 127) or t == "255.255.255.255":
+    text = str(t or "").strip()
+    if not text:
+        raise ValueError("empty IP target")
+    if "/" in text:
+        try:
+            network = ipaddress.ip_network(text, strict=False)
+        except ValueError as exc:
+            raise ValueError(f"not an IP address or CIDR: {t}") from exc
+        if network.prefixlen < 8:
+            raise ValueError(
+                f"refusing to block a range wider than /8: {t}")
+        address = network.network_address
+        if network.version == 4 and (
+                address.is_loopback or address.is_unspecified
+                or str(address) == "255.255.255.255"):
+            raise ValueError(
+                f"refusing to block a loopback/unspecified address: {t}")
+        return
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError as exc:
+        raise ValueError(f"not an IP address or CIDR: {t}") from exc
+    if (address.is_loopback or address.is_unspecified
+            or str(address) == "255.255.255.255"):
         raise ValueError(f"refusing to block a loopback/unspecified address: {t}")
 
 

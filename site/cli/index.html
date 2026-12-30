@@ -1863,6 +1863,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#deep" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2426,6 +2437,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#deep" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2898,9 +2920,30 @@ chased. Scripts emit <code>tid</code> for estate portability.</p>
 <h3 id="tap">tap<a class="headerlink" href="#tap" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma tap list
 plasma tap selftest [--rules FILE] [--tap-exe PATH]
-plasma tap run [--providers LIST] [--for DURATION] [--max-matches N] [--out-dir DIR]
+plasma tap run [--providers LIST] [--for DURATION] [--max-matches N] [--out-dir DIR] [--events FILE]
+plasma tap etwti [--probe] [--for DURATION] [--events FILE]
+plasma tap collect --matches FILE --events FILE [--host H]
 </code></pre></div>
-<p>Bounded live ETW window. Exit 3 = the session could not start.</p>
+<p>Bounded live ETW window. <code>--providers</code> accepts a comma list or group:
+<code>gap</code> (powershell, wmi, dns), <code>kernel</code> (kernel-process, kernel-network,
+kernel-registry, kernel-file), plus <code>dotnet</code>, <code>schannel</code>, <code>etwti</code>, and full
+provider names. Kernel providers are consumed from an elevated user-mode
+session (no driver) with narrowed keywords; matches normalise to process /
+image_load / network / registry / file events. Exit 3 = the session could
+not start (no admin rights, or ETW-TI gated without an ELAM/PPL consumer).
+<code>tap etwti</code> is a read-only eligibility report (provider present, admin,
+process protection level, eligible); <code>--probe</code> opens a bounded ETW-TI trace.</p>
+<h3 id="state">state<a class="headerlink" href="#state" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>plasma state machines
+plasma state audit [--root PATH]
+</code></pre></div>
+<p><code>machines</code> prints every explicit and implicit workflow state machine (name,
+states, initial/terminal states, transitions). <code>audit</code> is read-only: it
+checks <code>state/update.json</code>, <code>enforce-journal.jsonl</code>, <code>blocklist.json</code>,
+<code>inbox.json</code>, <code>jobs/jobs.json</code>, <code>edge-follow-state.json</code>,
+<code>watch-heartbeat.json</code>, <code>edgepush-state.json</code> and <code>indicators.json</code> under
+<code>--root</code> for unknown states, malformed rows and a broken heartbeat digest
+chain; exit 2 when any issue is found.</p>
 <h3 id="deep">deep<a class="headerlink" href="#deep" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma deep persistence [--json-out FILE] [--cap N]
 </code></pre></div>
@@ -2922,7 +2965,12 @@ plasma swarm indicators --findings findings.json [--sign-key PEM] [--verify-key 
 plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--max-lines N] [--trusted-proxy CIDR ...] [--root R]
 plasma edge scan --events FILE [--window N] [--max-rows N]
 plasma edge follow LOG [--root PATH] [--host H] [--fmt F] [--window N] [--trusted-proxy CIDR ...] [--loop --interval S] [--no-ingest]
-plasma edge blocklist list|add VALUE [--reason R] [--score N] [--ttl MIN]|remove VALUE|export [--format cidr|nginx|iis|json]|expire [--root PATH]
+plasma edge blocklist list|add VALUE [--reason R] [--score N] [--ttl MIN]|remove VALUE|expire [--root PATH]
+plasma edge blocklist export [--format cidr|nginx|iis|haproxy|crowdsec|nftables|ipset|json] [--root PATH]
+plasma edge blocklist push [--target NAME[,NAME]] [--apply] [--reason TEXT] [--root PATH]
+plasma edge blocklist verify [--target NAME] [--root PATH]
+plasma edge blocklist restore --target NAME [--apply] [--root PATH]
+plasma edge blocklist targets [--root PATH]
 plasma posture [--root PATH] [--offline]
 plasma watch heartbeat [--root PATH] [--max-age MIN] [--write]
 plasma enforce expire [--apply] | enforce renew --id N [--minutes M]
@@ -2932,8 +2980,17 @@ plasma eval swarm [--name SCENARIO ...]
 </code></pre></div>
 <p>Swarm-shaped behaviour for autonomous attack tools: host detectors read the
 bounded store tail; estate detectors read the merged hash-sealed count
-ledger; edge detectors read ingested access-log rows. <code>posture</code> reports
-readiness across detect, deceive, contain and treat. See
+ledger; edge detectors read ingested access-log rows. <code>blocklist push</code>
+reconciles the active blocklist into <code>config.json</code> <code>blocklist.targets</code>
+(nginx, haproxy, crowdsec, windows_firewall, iis): dry-run by default,
+deterministic content, atomic write + backup + test/reload rollback for file
+targets, diff + verification query for firewall/appcmd targets, kill-switch
+gated, state in <code>edgepush-state.json</code>, journal in <code>edgepush-journal.jsonl</code>.
+<code>verify</code> is a read-only drift check (exit 0 in sync, 2 drifted/missing, 1
+config error); <code>restore --apply</code> puts the previous applied state back;
+<code>enforce</code> auto-syncs configured targets after an automatic <code>block_ip</code>,
+auto-undo and renewal. <code>posture</code> reports readiness across detect, deceive,
+contain and treat (with <code>telemetry_depth</code> and <code>blocklist_push</code> controls). See
 <a href="../swarm-defense/">Swarm defence</a>.</p>
 <h3 id="canary">canary<a class="headerlink" href="#canary" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma canary deploy [--dir PATH] [--randomize|--no-randomize] [--subdir NAME]

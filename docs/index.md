@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.36.1</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.37.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.36.1</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1224 tests</span>
+<span class="raft-badge">1302 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -21,7 +21,7 @@ The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-grid">
 <div class="raft-card"><div class="swatch yellow">SENSORS</div><div class="body">
 <h3>Everything stays on the box</h3>
-<p>Sysmon, WHIDS gene rules, identity Event Log API, an ETW tap, persistence probes, canaries and DTrace &mdash; normalised into one strict JSONL contract.</p>
+<p>Sysmon, WHIDS gene rules, identity Event Log API, a gap + kernel ETW tap, persistence probes, canaries and DTrace &mdash; normalised into one strict JSONL contract.</p>
 </div></div>
 <div class="raft-card"><div class="swatch cyan">ON-DEVICE</div><div class="body">
 <h3>A 121M model that refuses</h3>
@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 23 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 37 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 20 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 29 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 
@@ -178,6 +178,23 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 1.37.0
+
+- **Telemetry depth — driverless kernel ETW, honest ETW-TI path.**
+  - **Kernel providers from user mode.** `plasma tap run --providers kernel` subscribes to `Microsoft-Windows-Kernel-Process`, `Kernel-Network`, `Kernel-Registry` and `Kernel-File` from an elevated user-mode session (no driver), with keywords narrowed to process+image, IPv4/IPv6, registry writes and file create/delete. Kernel matches normalise into `process` / `image_load` / `network` / `registry` / `file` PlasmaEvents with mapped pid, ppid, image, destination IP/port, registry path and file path.
+  - **57 tap rules, exact field matching, severity priority.** 26 new rules cover execution/image loads from temp/public/downloads, startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/service value writes, cloud-metadata TCP connect and port 4444; `=field` rules match exactly (`=dport`, `=ValueName`). The tap picks the highest-severity matching rule per event and keeps matches in a bounded severity-prioritised buffer so a storm keeps critical/high matches rather than first arrivals. `--providers` accepts groups `gap` and `kernel`.
+  - **ETW-TI readiness.** `etwti` provider alias + 10 match-all Threat-Intelligence rules (remote VM alloc/protect/map, APC, SetThreadContext, remote read/write, suspend, driver load/unload) ship for a PPL-wrapped consumer. `plasma tap etwti [--probe]` reports provider presence, elevation, process protection level (`ProcessProtectionInformation`) and ELAM/PPL eligibility honestly — Plasma ships no kernel driver, so a normal process is reported ineligible.
+- **Edge automation — close the loop on the edge node.**
+  - **`plasma edge blocklist push|verify|restore|targets`.** Reconciles active blocklist entries into configured `blocklist.targets`: **nginx** (`deny` include, `nginx -t`, reload), **HAProxy** (one value per line for `src -f`), **CrowdSec** (decisions CSV, `cscli decisions import`), **Windows Firewall** (`<rule>*` chunked inbound block rules, verified via `Get-NetFirewallAddressFilter`) and **IIS** (`ipSecurity` diff via `appcmd`, verified via `appcmd list config`). Dry-run by default; atomic writes, backups, test→reload with automatic rollback, kill-switch gate, state + journal. `verify` is a read-only drift check; `restore` rolls a target back.
+  - **Closed loop.** `enforce` auto-syncs configured targets after an automatic `block_ip`, auto-undo and lease renewal. New exports: `haproxy`, `crowdsec`, `nftables`, `ipset` (alongside `cidr`, `nginx`, `iis`, `json`). `posture` adds `blocklist_push` and `telemetry_depth` controls.
+- **Code review, FP/FN fixes.**
+  - **Authentication status.** 4776/4768 successes are no longer counted as failures (or failures as spray success); `estate_spray_success` requires the success to follow failures (ledger failure `first`/`last`).
+  - **Edge attribution.** X-Forwarded-For walks right-to-left past trusted proxies (spoofed left-most entries ignored); RFC 7239 `Forwarded: for=` cleaned; non-IP tokens dropped; IPv4-mapped IPv6 normalised; army signatures require at least one 4xx.
+  - **Windows and watch.** `_peak_window` floor filtering and inline scan floors stop a wide-shallow window masking a valid one; chain dedupe tracks multiple stories per type; null alert state, mixed-offset window sorting and future heartbeats handled; canary HTTP dedupe survives rotation.
+  - **Containment and stateful stores.** Single-use approval claims; lease renewal extends from now and refreshes the blocklist TTL; IPv6/CIDR `block_ip`; locked blocklist with wide allowlist support, fail-closed corrupt config and allowlist lifting; job path/terminal/lost fixes; inbox cursor-nack and validation; token `0600`/budget clamp; autoupdate state machine fixed; `flock` token check; tolerant 7-digit/compact-offset ISO parsing; RE2-incompatible regex validation.
+- **Implicit state machines.** `lifecycle` adds `blocklist_entry`, `edge_follow_log`, `heartbeat_chain`, `inbox_row`, `job`, `edge_push_target`, `indicator_bundle` and extends `enforce` (denied/claim/approved/renewed/auto-undo) with classifiers; `plasma state machines` lists them and `plasma state audit --root` audits state on disk read-only (unknown states, malformed rows, broken heartbeat chain).
+- **Tests.** 1302 collected, 1281 passed, 21 skipped; ruff clean; bandit 0 medium/high.
 
 ## What's new in 1.36.1
 

@@ -1,0 +1,1130 @@
+"""Push the expiring blocklist to edge enforcement points (loop closure).
+
+Closing the loop on an edge node means a finding that names a source address
+does not stop at ``blocklist.json``: the active entries are reconciled into
+the local enforcement point that actually sees traffic — nginx ``deny``,
+HAProxy ``src -f``, IIS ``ipSecurity`` (appcmd), Windows Firewall
+(``PlasmaBlocklist*`` rules) or CrowdSec decisions CSV (``cscli decisions
+import``). Everything stays on-box and bounded: no cloud, no raw log lake.
+
+Guarantees:
+
+* dry-run by default; ``apply=True`` (CLI ``--apply``) is required to change
+  any target;
+* file targets: deterministic content, atomic replace, backup, optional
+  ``test_cmd`` then ``reload_cmd``; any failure rolls the file back;
+* API targets: only the difference against the last applied state is sent,
+  and a verification query checks the desired set is present;
+* the kill switch blocks every apply;
+* state (``edgepush-state.json``) and an append-only journal
+  (``edgepush-journal.jsonl``) live under ``--root``; ``restore`` puts the
+  previous applied state back and reloads;
+* ``verify`` compares each target with the current blocklist (drift check);
+* ``enforce`` calls :func:`auto_sync` after an automatic ``block_ip`` or
+  auto-undo, so configured edge targets move with the blocklist.
+
+Targets are configured in ``config.json``::
+
+    {
+      "blocklist": {
+        "targets": [
+          {"name": "edge-nginx", "type": "nginx",
+           "path": "/etc/nginx/conf.d/plasma-blocklist.conf",
+           "test_cmd": ["nginx", "-t"],
+           "reload_cmd": ["nginx", "-s", "reload"]},
+          {"name": "edge-haproxy", "type": "haproxy",
+           "path": "/etc/haproxy/plasma-blocklist.lst"},
+          {"name": "host-fw", "type": "windows_firewall",
+           "rule": "PlasmaBlocklist"},
+          {"name": "iis", "type": "iis"},
+          {"name": "crowdsec", "type": "crowdsec",
+           "path": "C:\\ProgramData\\Plasma\\crowdsec-decisions.csv"}
+        ]
+      }
+    }
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from . import agentstate, blocklist
+
+SCHEMA = 1
+STATE_FILE = "edgepush-state.json"
+JOURNAL_FILE = "edgepush-journal.jsonl"
+BACKUP_DIR = "edgepush-backups"
+TARGET_TYPES = ("windows_firewall", "nginx", "haproxy", "iis", "crowdsec")
+FILE_RENDERERS = ("nginx", "haproxy", "crowdsec")
+DEFAULT_RULE = "PlasmaBlocklist"
+DEFAULT_CHUNK = 100
+DEFAULT_TIMEOUT = 30
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _hash(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# configuration
+# ---------------------------------------------------------------------------
+
+def _config(root) -> dict:
+    path = Path(root) / "config.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _expand_cmd(value):
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        cmd = [str(x) for x in value if str(x) != ""]
+        return cmd or None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        cmd = shlex.split(text, posix=(os.name != "nt"))
+    except ValueError:
+        cmd = [text]
+    return cmd or None
+
+
+def _default_test_cmd(ttype: str):
+    if ttype == "nginx":
+        return ["nginx", "-t"]
+    return None
+
+
+def _default_reload_cmd(ttype: str, target: dict):
+    if ttype == "nginx":
+        return ["nginx", "-s", "reload"]
+    if ttype == "haproxy":
+        return ["systemctl", "reload", "haproxy"]
+    if ttype == "crowdsec":
+        return ["cscli", "decisions", "import", "-i", str(target.get("path") or "")]
+    return None
+
+
+def configured_targets(root):
+    """Return ``(targets, errors)`` from ``config.json``'s blocklist.targets.
+
+    Invalid entries are reported in ``errors`` instead of silently ignored.
+    Disabled targets (``"enabled": false``) are skipped.
+    """
+    cfg = _config(root)
+    block = cfg.get("blocklist") if isinstance(cfg.get("blocklist"), dict) else {}
+    raw = block.get("targets")
+    targets: list[dict] = []
+    errors: list[str] = []
+    if raw is None:
+        return targets, errors
+    if not isinstance(raw, list):
+        return [], ["blocklist.targets must be a list"]
+    seen: set[str] = set()
+    for idx, item in enumerate(raw):
+        if not isinstance(item, dict):
+            errors.append(f"target #{idx + 1}: not an object")
+            continue
+        if item.get("enabled") is False:
+            continue
+        ttype = str(item.get("type") or "").strip().lower()
+        name = str(item.get("name") or f"{ttype or 'target'}-{idx + 1}").strip()
+        if ttype not in TARGET_TYPES:
+            errors.append(
+                f"{name}: unknown type {ttype!r} (use {', '.join(TARGET_TYPES)})")
+            continue
+        if name in seen:
+            errors.append(f"{name}: duplicate target name")
+            continue
+        if ttype in FILE_RENDERERS and not str(item.get("path") or "").strip():
+            errors.append(f"{name}: {ttype} target needs 'path'")
+            continue
+        target = dict(item)
+        target["type"] = ttype
+        target["name"] = name
+        try:
+            timeout = int(item.get("timeout") or DEFAULT_TIMEOUT)
+        except (TypeError, ValueError):
+            timeout = DEFAULT_TIMEOUT
+        target["timeout"] = max(1, min(timeout, 600))
+        try:
+            chunk = int(item.get("chunk_size") or DEFAULT_CHUNK)
+        except (TypeError, ValueError):
+            chunk = DEFAULT_CHUNK
+        target["chunk_size"] = max(1, min(chunk, 1000))
+        target["rule"] = str(item.get("rule") or DEFAULT_RULE).strip()[:80] or DEFAULT_RULE
+        target["test_cmd"] = (_expand_cmd(item["test_cmd"])
+                              if "test_cmd" in item
+                              else _default_test_cmd(ttype))
+        target["reload_cmd"] = (_expand_cmd(item["reload_cmd"])
+                                if "reload_cmd" in item
+                                else _default_reload_cmd(ttype, target))
+        seen.add(name)
+        targets.append(target)
+    return targets, errors
+
+
+def _select(targets: list[dict], names) -> list[dict]:
+    if names is None or names == "" or names == []:
+        return list(targets)
+    if isinstance(names, str):
+        wanted = {part.strip() for part in names.split(",") if part.strip()}
+    else:
+        wanted = {str(part).strip() for part in names if str(part).strip()}
+    return [t for t in targets if t["name"] in wanted]
+
+
+# ---------------------------------------------------------------------------
+# state + journal
+# ---------------------------------------------------------------------------
+
+def state_path(root) -> Path:
+    return Path(root) / STATE_FILE
+
+
+def journal_path(root) -> Path:
+    return Path(root) / JOURNAL_FILE
+
+
+def _load_state(root) -> dict:
+    data = agentstate.read_json(state_path(root), {}) or {}
+    if not isinstance(data, dict) or not isinstance(data.get("targets"), dict):
+        return {"schema": SCHEMA, "targets": {}}
+    return data
+
+
+def _save_state(root, data: dict) -> None:
+    data["schema"] = SCHEMA
+    agentstate.write_json(state_path(root), data)
+
+
+def _update_state(root, name: str, record: dict) -> None:
+    lock = state_path(root).with_suffix(".lock")
+    with agentstate.lock(lock, stale=60):
+        state = _load_state(root)
+        state["targets"][name] = record
+        state["targets"] = dict(sorted(state["targets"].items()))
+        _save_state(root, state)
+
+
+def _append_journal(root, entry: dict) -> None:
+    path = journal_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = dict(entry)
+    entry.setdefault("ts", _now())
+    with agentstate.lock(Path(str(path) + ".lock"), stale=30):
+        agentstate.ensure_trailing_newline(path)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def journal(root) -> list[dict]:
+    path = journal_path(root)
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# rendering
+# ---------------------------------------------------------------------------
+
+def render(target: dict, entries: list[dict]) -> str:
+    """Deterministic target content for file targets (no timestamps)."""
+    ttype = target["type"]
+    values = [str(e["value"]) for e in entries]
+    if ttype == "nginx":
+        lines = [(f"# plasma blocklist - managed by plasma edge blocklist push "
+                  f"({len(values)} entries; do not edit)")]
+        lines.extend(f"deny {value};" for value in values)
+        return "\n".join(lines) + "\n"
+    if ttype == "haproxy":
+        # one IP/CIDR per line for: http-request deny if { src -f <file> }
+        return "".join(f"{value}\n" for value in values)
+    if ttype == "crowdsec":
+        return blocklist.crowdsec_csv(entries)
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------------
+
+def _default_runner(argv, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    try:
+        proc = subprocess.run(
+            [str(part) for part in argv], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout, check=False)
+        return {"rc": proc.returncode, "stdout": proc.stdout or "",
+                "stderr": proc.stderr or ""}
+    except subprocess.TimeoutExpired:
+        return {"rc": 124, "stdout": "", "stderr": "command timed out",
+                "error": "timeout"}
+    except OSError as exc:
+        return {"rc": 127, "stdout": "", "stderr": str(exc), "error": str(exc)}
+
+
+def _rc(result) -> int:
+    if not isinstance(result, dict):
+        return 1
+    try:
+        return int(result.get("rc") if result.get("rc") is not None else 1)
+    except (TypeError, ValueError):
+        return 1
+
+
+def _ok_result(result) -> bool:
+    return (isinstance(result, dict) and not result.get("error")
+            and _rc(result) == 0)
+
+
+def _detail(result, limit: int = 240) -> str:
+    if not isinstance(result, dict):
+        return "no result"
+    text = str(result.get("stderr") or result.get("error") or
+               result.get("stdout") or "")
+    return text.strip()[:limit]
+
+
+def _powershell_argv(script: str) -> list[str]:
+    exe = shutil.which("powershell.exe") or shutil.which("pwsh") or "powershell.exe"
+    return [exe, "-NoProfile", "-NonInteractive", "-Command", script]
+
+
+def _ps_quote(value) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+# ---------------------------------------------------------------------------
+# file targets
+# ---------------------------------------------------------------------------
+
+def _read_target(path) -> tuple[str | None, bool]:
+    p = Path(path)
+    if not p.exists():
+        return None, False
+    return p.read_text(encoding="utf-8", errors="replace"), True
+
+
+def _atomic_write(path, content: str) -> None:
+    p = Path(path)
+    if not p.parent.exists():
+        raise OSError(f"parent directory does not exist: {p.parent}")
+    fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp",
+                               dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def _restore_file(path, existing, existed: bool) -> None:
+    p = Path(path)
+    if existed:
+        _atomic_write(p, existing if existing is not None else "")
+    else:
+        try:
+            p.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _write_backup(root, name: str, existing) -> str | None:
+    if existing is None:
+        return None
+    backup_dir = Path(root) / BACKUP_DIR
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:60] or "target"
+    fd, path = tempfile.mkstemp(prefix=f"{safe}-", suffix=".bak",
+                                dir=str(backup_dir))
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(existing)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Windows firewall target
+# ---------------------------------------------------------------------------
+
+def _firewall_chunks(values: list[str], chunk: int) -> list[list[str]]:
+    return [values[i:i + chunk] for i in range(0, len(values), chunk)]
+
+
+def firewall_apply_script(base: str, values: list[str],
+                          chunk: int = DEFAULT_CHUNK) -> str:
+    """PowerShell that reconciles ``<base>*`` inbound block rules to values."""
+    chunks = _firewall_chunks(list(values), chunk)
+    lines = ["$ErrorActionPreference='Stop'", f"$prefix = {_ps_quote(base)}"]
+    if not chunks:
+        lines.append("Get-NetFirewallRule -DisplayName ($prefix + '*') "
+                     "-ErrorAction SilentlyContinue | Remove-NetFirewallRule")
+    else:
+        lines.append("$rules = @{}")
+        for index, group in enumerate(chunks):
+            rule_name = base if index == 0 else f"{base}-{index + 1}"
+            ips = ",".join(_ps_quote(v) for v in group)
+            lines.append(f"$rules[{_ps_quote(rule_name)}] = @({ips})")
+        lines.append(
+            "Get-NetFirewallRule -DisplayName ($prefix + '*') "
+            "-ErrorAction SilentlyContinue | Where-Object "
+            "{ -not $rules.ContainsKey($_.DisplayName) } | Remove-NetFirewallRule")
+        lines.append(
+            "foreach ($name in @($rules.Keys)) { $ips = $rules[$name]; "
+            "if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) "
+            "{ Get-NetFirewallRule -DisplayName $name -ErrorAction Stop | "
+            "Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter "
+            "-RemoteAddress $ips -ErrorAction Stop | Out-Null } "
+            "else { New-NetFirewallRule -DisplayName $name -Direction Inbound "
+            "-Action Block -RemoteAddress $ips -Profile Any -ErrorAction Stop "
+            "| Out-Null } }")
+    lines.append("'ok'")
+    return "; ".join(lines)
+
+
+def firewall_query_script(base: str) -> str:
+    return (
+        "$ErrorActionPreference='Stop'; "
+        f"$prefix = {_ps_quote(base)}; $addrs = @(); "
+        "foreach ($r in @(Get-NetFirewallRule -DisplayName ($prefix + '*') "
+        "-ErrorAction SilentlyContinue)) { "
+        "$f = Get-NetFirewallRule -DisplayName $r.DisplayName | "
+        "Get-NetFirewallAddressFilter; "
+        "foreach ($a in @($f.RemoteAddress)) { if ($a) { $addrs += [string]$a } } }; "
+        "$addrs | Sort-Object -Unique")
+
+
+def _norm_addr(value: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    try:
+        if "," in text:
+            ip_part, mask = [p.strip() for p in text.split(",", 1)]
+            net = ipaddress.ip_network(f"{ip_part}/{mask}", strict=False)
+            if net.prefixlen == 32:
+                return str(net.network_address)
+            return f"{net.network_address}/{net.netmask}"
+        if "/" in text:
+            net = ipaddress.ip_network(text, strict=False)
+            if net.version == 4:
+                if net.prefixlen == 32:
+                    return str(net.network_address)
+                return f"{net.network_address}/{net.netmask}"
+            if net.prefixlen == 128:
+                return str(net.network_address)
+            return str(net)
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        return text.lower()
+
+
+def _parse_addr_lines(stdout: str) -> set[str]:
+    out = set()
+    for line in str(stdout or "").splitlines():
+        for token in line.replace(",", " ").split():
+            normalized = _norm_addr(token)
+            if normalized:
+                out.add(normalized)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# IIS ipSecurity target (appcmd)
+# ---------------------------------------------------------------------------
+
+def _iis_value(value: str) -> str:
+    """ipSecurity spelling: CIDR v4 becomes 'network,mask'; others pass."""
+    text = str(value or "").strip()
+    if "/" in text:
+        try:
+            net = ipaddress.ip_network(text, strict=False)
+        except ValueError:
+            return text
+        if net.version == 4:
+            return f"{net.network_address},{net.netmask}"
+    return text
+
+
+def iis_apply_script(add_values: list[str], remove_values: list[str]) -> str:
+    lines = [
+        "$ErrorActionPreference='Stop'",
+        "$appcmd = Join-Path $env:windir 'system32\\inetsrv\\appcmd.exe'",
+        "if (-not (Test-Path $appcmd)) { throw 'appcmd.exe not found (IIS not installed)' }",
+    ]
+    for value in remove_values:
+        ip = _iis_value(value)
+        lines.append(
+            f"& $appcmd set config -section:system.webServer/security/ipSecurity "
+            f"\"/-[ipAddress='{ip}']\" /commit:apphost | Out-Null; "
+            f"if ($LASTEXITCODE -ne 0) {{ throw 'appcmd remove failed for {ip}' }}")
+    for value in add_values:
+        ip = _iis_value(value)
+        lines.append(
+            f"& $appcmd set config -section:system.webServer/security/ipSecurity "
+            f"\"/+[ipAddress='{ip}',allowed='false']\" /commit:apphost | Out-Null; "
+            f"if ($LASTEXITCODE -ne 0) {{ throw 'appcmd add failed for {ip}' }}")
+    lines.append("'ok'")
+    return "; ".join(lines)
+
+
+def iis_query_script() -> str:
+    return (
+        "$ErrorActionPreference='Stop'; "
+        "$appcmd = Join-Path $env:windir 'system32\\inetsrv\\appcmd.exe'; "
+        "if (-not (Test-Path $appcmd)) { throw 'appcmd.exe not found (IIS not installed)' }; "
+        "& $appcmd list config -section:system.webServer/security/ipSecurity /config:apphost")
+
+
+def _parse_iis_addresses(stdout: str) -> set[str]:
+    out = set()
+    text = str(stdout or "")
+    for match in re.finditer(r"""ipAddress=["']([^"']+)["']""", text, re.IGNORECASE):
+        value = match.group(1).strip()
+        if value:
+            out.add(value.lower())
+    return out
+
+
+# ---------------------------------------------------------------------------
+# kill switch
+# ---------------------------------------------------------------------------
+
+def _killswitch_engaged(root) -> bool:
+    try:
+        from . import killswitch
+        return bool(killswitch.blocked(root, host=socket.gethostname(),
+                                       risk="medium"))
+    except Exception:  # noqa: BLE001 - fail closed? status() handles corrupt
+        return True
+
+
+# ---------------------------------------------------------------------------
+# verification (read-only drift check)
+# ---------------------------------------------------------------------------
+
+def _entries(root) -> list[dict]:
+    return blocklist.list_entries(root)["entries"]
+
+
+def _verify_api(target: dict, run, desired: list[str], prev_state: dict) -> dict:
+    ttype = target["type"]
+    timeout = target["timeout"]
+    if ttype == "windows_firewall":
+        if run is _default_runner and os.name != "nt":
+            return {"state": "unknown",
+                    "detail": "Windows Firewall query requires Windows"}
+        res = run(_powershell_argv(firewall_query_script(target["rule"])), timeout)
+        if not _ok_result(res):
+            return {"state": "error", "detail": _detail(res)}
+        actual = _parse_addr_lines(res.get("stdout") or "")
+        wanted = {_norm_addr(v) for v in desired}
+        if actual == wanted:
+            return {"state": "in_sync", "actual": len(actual)}
+        return {"state": "drifted", "actual": len(actual),
+                "missing": sorted(wanted - actual)[:10],
+                "extra": sorted(actual - wanted)[:10]}
+    if ttype == "iis":
+        if run is _default_runner and os.name != "nt":
+            return {"state": "unknown",
+                    "detail": "IIS appcmd query requires Windows"}
+        res = run(_powershell_argv(iis_query_script()), timeout)
+        if not _ok_result(res):
+            return {"state": "error", "detail": _detail(res)}
+        actual = _parse_iis_addresses(res.get("stdout") or "")
+        wanted = {_iis_value(v).lower() for v in desired}
+        applied = prev_state.get("applied") or []
+        if not isinstance(applied, list):
+            applied = []
+        stale = {_iis_value(v).lower() for v in applied if v not in desired}
+        missing = sorted(wanted - actual)
+        lingering = sorted(stale & actual)
+        if missing or lingering:
+            return {"state": "drifted", "actual": len(actual),
+                    "missing": missing[:10], "extra": lingering[:10]}
+        return {"state": "in_sync", "actual": len(actual)}
+    return {"state": "unknown", "detail": f"no verifier for {ttype}"}
+
+
+def verify(root, targets=None, runner=None) -> dict:
+    """Compare each configured target with the current active blocklist."""
+    root = Path(root)
+    configured, errors = configured_targets(root)
+    selected = _select(configured, targets)
+    state = _load_state(root)
+    run = runner or _default_runner
+    results = []
+    for target in selected:
+        entries = _entries(root)
+        desired = [str(e["value"]) for e in entries]
+        ttype = target["type"]
+        prev = state["targets"].get(target["name"]) or {}
+        item = {"name": target["name"], "type": ttype, "desired": len(desired)}
+        if ttype in FILE_RENDERERS:
+            content = render(target, entries)
+            try:
+                actual, exists = _read_target(target["path"])
+            except OSError as exc:
+                item.update({"state": "error", "error": str(exc)})
+                results.append(item)
+                continue
+            if not exists:
+                item.update({"state": "missing", "path": target["path"]})
+            elif actual == content:
+                item.update({"state": "in_sync", "path": target["path"]})
+            else:
+                item.update({"state": "drifted", "path": target["path"],
+                             "desired_hash": _hash(content)[:16],
+                             "actual_hash": _hash(actual or "")[:16]})
+        else:
+            check = _verify_api(target, run, desired, prev)
+            item.update(check)
+        results.append(item)
+    ok = (not errors) and all(item.get("state") == "in_sync" for item in results)
+    return {"ok": ok, "count": len(results), "results": results,
+            "errors": errors}
+
+
+# ---------------------------------------------------------------------------
+# push (reconcile targets)
+# ---------------------------------------------------------------------------
+
+def _diff_values(desired: list[str], applied) -> tuple[list[str], list[str]]:
+    if not isinstance(applied, list):
+        applied = []
+    applied_set = {str(v) for v in applied}
+    desired_set = {str(v) for v in desired}
+    added = [v for v in desired if v not in applied_set]
+    removed = [str(v) for v in applied if str(v) not in desired_set]
+    removed = list(dict.fromkeys(removed))
+    return added, removed
+
+
+def _record_from(target: dict, prev: dict) -> dict:
+    record = {
+        "type": target["type"],
+        "ok": prev.get("ok"),
+        "error": prev.get("error"),
+        "applied": prev.get("applied") if isinstance(prev.get("applied"), list) else [],
+        "previous_applied": prev.get("previous_applied"),
+        "entries": prev.get("entries"),
+        "applied_at": prev.get("applied_at"),
+        "backup": prev.get("backup"),
+        "backup_existed": prev.get("backup_existed"),
+    }
+    if target["type"] in FILE_RENDERERS:
+        record["path"] = target["path"]
+    elif target["type"] == "windows_firewall":
+        record["rule"] = target["rule"]
+    return record
+
+
+def _push_file(root, target, entries, desired, prev_state, run, apply, reason,
+               trigger):
+    name = target["name"]
+    ttype = target["type"]
+    path = target["path"]
+    content = render(target, entries)
+    content_hash = _hash(content)
+    prev_applied = (prev_state.get("applied")
+                    if isinstance(prev_state.get("applied"), list) else [])
+    added, removed = _diff_values(desired, prev_applied)
+    base_item = {"name": name, "type": ttype, "path": path,
+                 "entries": len(desired), "added_count": len(added),
+                 "removed_count": len(removed), "added": added[:50],
+                 "removed": removed[:50]}
+    try:
+        existing, existed = _read_target(path)
+    except OSError as exc:
+        error = str(exc)
+        if apply:
+            record = _record_from(target, prev_state)
+            record.update({"ok": False, "error": error, "last_attempt_at": _now()})
+            _update_state(root, name, record)
+            _append_journal(root, {"target": name, "type": ttype,
+                                   "action": "apply", "ok": False,
+                                   "error": error, "reason": reason,
+                                   "trigger": trigger})
+        return {"ok": False, "status": "error", "error": error, **base_item}
+    in_sync = bool(existed and existing == content)
+    commands = [cmd for cmd in (target.get("test_cmd"), target.get("reload_cmd"))
+                if cmd]
+    if not apply:
+        return {"ok": True, "status": "dry-run", "changed": not in_sync,
+                "in_sync": in_sync, "content_hash": content_hash[:16],
+                "commands": commands, **base_item}
+    if in_sync:
+        record = _record_from(target, prev_state)
+        record.update({"ok": True, "error": None, "in_sync": True,
+                       "entries": len(desired), "applied": desired,
+                       "content_hash": content_hash,
+                       "checked_at": _now()})
+        _update_state(root, name, record)
+        return {"ok": True, "status": "in_sync", "changed": False,
+                "in_sync": True, "content_hash": content_hash[:16], **base_item}
+
+    backup = _write_backup(root, name, existing if existed else None)
+    try:
+        _atomic_write(path, content)
+    except OSError as exc:
+        error = str(exc)
+        record = _record_from(target, prev_state)
+        record.update({"ok": False, "error": error, "last_attempt_at": _now()})
+        _update_state(root, name, record)
+        _append_journal(root, {"target": name, "type": ttype,
+                               "action": "apply", "ok": False,
+                               "error": error, "reason": reason,
+                               "trigger": trigger})
+        return {"ok": False, "status": "error", "error": error, **base_item}
+
+    steps = []
+    failure = None
+    test_cmd = target.get("test_cmd")
+    reload_cmd = target.get("reload_cmd")
+    if test_cmd:
+        res = run(test_cmd, target["timeout"])
+        steps.append({"cmd": test_cmd, "rc": _rc(res), "ok": _ok_result(res)})
+        if not _ok_result(res):
+            failure = f"test command failed (rc {_rc(res)}): {_detail(res)}"
+    reload_ok = False
+    if failure is None and reload_cmd:
+        res = run(reload_cmd, target["timeout"])
+        reload_ok = _ok_result(res)
+        steps.append({"cmd": reload_cmd, "rc": _rc(res), "ok": reload_ok})
+        if not reload_ok:
+            failure = f"reload command failed (rc {_rc(res)}): {_detail(res)}"
+    if failure:
+        _restore_file(path, existing, existed)
+        rollback_ok = True
+        if reload_ok and reload_cmd:
+            res = run(reload_cmd, target["timeout"])
+            rollback_ok = _ok_result(res)
+            steps.append({"cmd": reload_cmd, "rc": _rc(res),
+                          "ok": rollback_ok, "rollback": True})
+        error = failure + "; file rolled back" + (
+            "" if rollback_ok or not reload_ok else "; rollback reload failed")
+        record = _record_from(target, prev_state)
+        record.update({"ok": False, "error": error, "last_attempt_at": _now(),
+                       "backup": backup, "backup_existed": existed,
+                       "steps": steps})
+        _update_state(root, name, record)
+        _append_journal(root, {"target": name, "type": ttype,
+                               "action": "apply", "ok": False, "error": error,
+                               "backup": backup, "reason": reason,
+                               "trigger": trigger, "steps": steps})
+        return {"ok": False, "status": "failed", "error": error,
+                "backup": backup, "steps": steps, **base_item}
+
+    test_rc = steps[0]["rc"] if steps and steps[0].get("cmd") == test_cmd else None
+    reload_rc = None
+    for step in steps:
+        if step.get("cmd") == reload_cmd and not step.get("rollback"):
+            reload_rc = step.get("rc")
+    record = {
+        "type": ttype, "path": path, "ok": True, "error": None,
+        "in_sync": True, "entries": len(desired), "applied": desired,
+        "previous_applied": prev_applied, "content_hash": content_hash,
+        "backup": backup, "backup_existed": existed,
+        "applied_at": _now(), "test_rc": test_rc, "reload_rc": reload_rc,
+        "steps": steps,
+    }
+    _update_state(root, name, record)
+    _append_journal(root, {"target": name, "type": ttype, "action": "apply",
+                           "ok": True, "added": added[:50],
+                           "added_count": len(added), "removed": removed[:50],
+                           "removed_count": len(removed),
+                           "entries": len(desired), "backup": backup,
+                           "content_hash": content_hash, "reason": reason,
+                           "trigger": trigger})
+    return {"ok": True, "status": "applied", "changed": True,
+            "in_sync": True, "backup": backup, "steps": steps,
+            "content_hash": content_hash[:16], **base_item}
+
+
+def _push_api(root, target, desired, prev_state, run, apply, reason, trigger):
+    name = target["name"]
+    ttype = target["type"]
+    prev_applied = (prev_state.get("applied")
+                    if isinstance(prev_state.get("applied"), list) else [])
+    added, removed = _diff_values(desired, prev_applied)
+    base_item = {"name": name, "type": ttype, "entries": len(desired),
+                 "added_count": len(added), "removed_count": len(removed),
+                 "added": added[:50], "removed": removed[:50]}
+    if ttype == "windows_firewall":
+        base_item["rule"] = target["rule"]
+        script = firewall_apply_script(target["rule"], desired,
+                                       target["chunk_size"])
+        unchanged = bool(prev_state.get("ok") and prev_applied == desired)
+    else:
+        script = iis_apply_script(added, removed) if (added or removed) else ""
+        unchanged = bool(prev_state.get("ok") and not added and not removed)
+    if not apply:
+        return {"ok": True, "status": "dry-run", "changed": not unchanged,
+                "in_sync": unchanged, "script": script,
+                "commands": ([_powershell_argv(script)] if script else []),
+                **base_item}
+    if unchanged:
+        record = _record_from(target, prev_state)
+        record.update({"ok": True, "error": None, "in_sync": True,
+                       "entries": len(desired), "applied": desired,
+                       "checked_at": _now()})
+        _update_state(root, name, record)
+        return {"ok": True, "status": "in_sync", "changed": False,
+                "in_sync": True, **base_item}
+    if not script:
+        # IIS with nothing to add/remove and no prior state: nothing to do
+        record = {
+            "type": ttype, "ok": True, "error": None, "in_sync": True,
+            "entries": len(desired), "applied": desired,
+            "previous_applied": prev_applied, "applied_at": _now(),
+        }
+        _update_state(root, name, record)
+        return {"ok": True, "status": "in_sync", "changed": False,
+                "in_sync": True, **base_item}
+    res = run(_powershell_argv(script), target["timeout"])
+    if not _ok_result(res):
+        error = f"apply command failed (rc {_rc(res)}): {_detail(res)}"
+        record = _record_from(target, prev_state)
+        record.update({"ok": False, "error": error, "last_attempt_at": _now()})
+        _update_state(root, name, record)
+        _append_journal(root, {"target": name, "type": ttype,
+                               "action": "apply", "ok": False, "error": error,
+                               "reason": reason, "trigger": trigger})
+        return {"ok": False, "status": "failed", "error": error, **base_item}
+    check = _verify_api(target, run, desired, {
+        "applied": desired if ttype == "windows_firewall" else prev_applied})
+    if check.get("state") != "in_sync":
+        error = ("verification failed: " + json.dumps(
+            {k: v for k, v in check.items() if k != "state"}))
+        record = _record_from(target, prev_state)
+        record.update({"ok": False, "error": error, "last_attempt_at": _now()})
+        _update_state(root, name, record)
+        _append_journal(root, {"target": name, "type": ttype,
+                               "action": "apply", "ok": False, "error": error,
+                               "reason": reason, "trigger": trigger})
+        return {"ok": False, "status": "failed", "error": error, **base_item}
+    record = {
+        "type": ttype, "ok": True, "error": None, "in_sync": True,
+        "entries": len(desired), "applied": desired,
+        "previous_applied": prev_applied,
+        "content_hash": _hash("\n".join(desired)),
+        "backup": None, "backup_existed": False, "applied_at": _now(),
+    }
+    if ttype == "windows_firewall":
+        record["rule"] = target["rule"]
+    _update_state(root, name, record)
+    _append_journal(root, {"target": name, "type": ttype, "action": "apply",
+                           "ok": True, "added": added[:50],
+                           "added_count": len(added), "removed": removed[:50],
+                           "removed_count": len(removed),
+                           "entries": len(desired), "reason": reason,
+                           "trigger": trigger})
+    return {"ok": True, "status": "applied", "changed": True,
+            "in_sync": True, **base_item}
+
+
+def push(root, apply: bool = False, targets=None, runner=None, reason: str = "",
+         trigger: str = "manual") -> dict:
+    """Reconcile configured blocklist targets (dry-run unless ``apply``)."""
+    root = Path(root)
+    configured, errors = configured_targets(root)
+    if not configured and not errors:
+        return {"ok": False, "error": "no blocklist targets configured",
+                "types": list(TARGET_TYPES),
+                "hint": ("add blocklist.targets to config.json — see "
+                         "plasma edge blocklist push --help")}
+    selected = _select(configured, targets)
+    if targets and not selected:
+        return {"ok": False,
+                "error": f"no configured target matches {targets!r}",
+                "configured": [t["name"] for t in configured],
+                "errors": errors}
+    if apply and _killswitch_engaged(root):
+        return {"ok": False, "error": "kill switch is engaged — apply blocked",
+                "killswitch": True, "results": []}
+    run = runner or _default_runner
+    entries = _entries(root)
+    desired = [str(e["value"]) for e in entries]
+    state = _load_state(root)
+    results = []
+    for target in selected:
+        prev_state = state["targets"].get(target["name"]) or {}
+        if target["type"] in FILE_RENDERERS:
+            item = _push_file(root, target, entries, desired, prev_state,
+                              run, apply, reason, trigger)
+        else:
+            item = _push_api(root, target, desired, prev_state, run, apply,
+                             reason, trigger)
+        results.append(item)
+        if apply:
+            state = _load_state(root)
+    ok = (not errors) and all(item.get("ok") for item in results)
+    return {"ok": ok, "mode": "apply" if apply else "dry-run",
+            "at": _now(), "applied": sum(1 for r in results
+                                         if r.get("status") == "applied"),
+            "in_sync": sum(1 for r in results
+                           if r.get("status") == "in_sync"),
+            "failed": sum(1 for r in results if not r.get("ok")),
+            "results": results, "errors": errors, "targets": len(results)}
+
+
+def auto_sync(root, reason: str = "auto", runner=None) -> dict:
+    """Push automatically when targets are configured (used by enforce).
+
+    Returns ``skipped: True`` when no targets exist so callers never fail on
+    a host that has not opted into edge automation.
+    """
+    configured, errors = configured_targets(root)
+    if not configured and not errors:
+        return {"ok": True, "skipped": True, "configured": 0,
+                "reason": "no blocklist targets configured"}
+    result = push(root, apply=True, runner=runner, reason=reason,
+                  trigger="auto")
+    result["skipped"] = False
+    return result
+
+
+# ---------------------------------------------------------------------------
+# restore
+# ---------------------------------------------------------------------------
+
+def restore(root, target=None, apply: bool = False, runner=None) -> dict:
+    """Put the previous applied state back (file backup or previous list)."""
+    root = Path(root)
+    configured, errors = configured_targets(root)
+    selected = _select(configured, target)
+    if target and not selected:
+        return {"ok": False, "error": f"no configured target matches {target!r}",
+                "configured": [t["name"] for t in configured]}
+    if not selected:
+        return {"ok": False, "error": "no blocklist targets configured"}
+    if apply and _killswitch_engaged(root):
+        return {"ok": False, "error": "kill switch is engaged — restore blocked",
+                "killswitch": True, "results": []}
+    run = runner or _default_runner
+    state = _load_state(root)
+    results = []
+    for item in selected:
+        name = item["name"]
+        ttype = item["type"]
+        prev = state["targets"].get(name)
+        if not isinstance(prev, dict) or not prev:
+            results.append({"name": name, "type": ttype, "ok": False,
+                            "error": "no previous state recorded for target"})
+            continue
+        if not apply:
+            plan = {"name": name, "type": ttype, "status": "dry-run",
+                    "ok": True, "would": "restore previous applied state"}
+            if ttype in FILE_RENDERERS:
+                plan["backup"] = prev.get("backup")
+                plan["would_remove_file"] = bool(
+                    prev.get("backup") is None and prev.get("backup_existed") is False)
+            else:
+                plan["previous_applied"] = prev.get("previous_applied") or []
+            results.append(plan)
+            continue
+        if ttype in FILE_RENDERERS:
+            path = item["path"]
+            backup = prev.get("backup")
+            try:
+                current, current_exists = _read_target(path)
+            except OSError as exc:
+                current, current_exists = None, False
+                _ = exc
+            if backup:
+                backup_path = Path(backup)
+                if not backup_path.exists():
+                    results.append({"name": name, "type": ttype, "ok": False,
+                                    "error": f"backup missing: {backup}"})
+                    continue
+                restore_content = backup_path.read_text(encoding="utf-8",
+                                                        errors="replace")
+                restore_existed = True
+            elif prev.get("backup_existed") is False:
+                restore_content, restore_existed = None, False
+            else:
+                results.append({"name": name, "type": ttype, "ok": False,
+                                "error": "no backup recorded to restore"})
+                continue
+            failure = None
+            steps = []
+            try:
+                if restore_existed:
+                    _atomic_write(path, restore_content or "")
+                else:
+                    try:
+                        Path(path).unlink()
+                    except FileNotFoundError:
+                        pass
+            except OSError as exc:
+                failure = str(exc)
+            if failure is None and item.get("test_cmd"):
+                res = run(item["test_cmd"], item["timeout"])
+                steps.append({"cmd": item["test_cmd"], "rc": _rc(res),
+                              "ok": _ok_result(res)})
+                if not _ok_result(res):
+                    failure = f"test command failed (rc {_rc(res)}): {_detail(res)}"
+            reload_ok = False
+            if failure is None and item.get("reload_cmd"):
+                res = run(item["reload_cmd"], item["timeout"])
+                reload_ok = _ok_result(res)
+                steps.append({"cmd": item["reload_cmd"], "rc": _rc(res),
+                              "ok": reload_ok})
+                if not reload_ok:
+                    failure = f"reload command failed (rc {_rc(res)}): {_detail(res)}"
+            if failure:
+                # put the pre-restore content back and reload if needed
+                try:
+                    _restore_file(path, current, current_exists)
+                    if reload_ok and item.get("reload_cmd"):
+                        run(item["reload_cmd"], item["timeout"])
+                except OSError:
+                    pass
+                results.append({"name": name, "type": ttype, "ok": False,
+                                "error": failure, "steps": steps})
+                _append_journal(root, {"target": name, "type": ttype,
+                                       "action": "restore", "ok": False,
+                                       "error": failure})
+                continue
+            record = dict(prev)
+            record.update({
+                "ok": True, "error": None, "restored_at": _now(),
+                "applied": prev.get("previous_applied") or [],
+                "previous_applied": prev.get("applied") or [],
+                "backup": None, "backup_existed": None,
+                "steps": steps,
+            })
+            if item["type"] == "windows_firewall":
+                record["rule"] = item["rule"]
+            _update_state(root, name, record)
+            _append_journal(root, {"target": name, "type": ttype,
+                                   "action": "restore", "ok": True,
+                                   "restored_from": backup,
+                                   "entries": len(record["applied"])})
+            results.append({"name": name, "type": ttype, "ok": True,
+                            "status": "restored", "steps": steps,
+                            "backup": backup})
+            continue
+        # API targets: re-apply previous_applied
+        previous = prev.get("previous_applied")
+        if not isinstance(previous, list):
+            previous = []
+        current = prev.get("applied") if isinstance(prev.get("applied"), list) else []
+        if ttype == "windows_firewall":
+            script = firewall_apply_script(item["rule"], previous,
+                                           item["chunk_size"])
+        else:
+            added, removed = _diff_values(previous, current)
+            script = iis_apply_script(added, removed) if (added or removed) else ""
+        if not script:
+            results.append({"name": name, "type": ttype, "ok": True,
+                            "status": "in_sync", "changed": False})
+            continue
+        res = run(_powershell_argv(script), item["timeout"])
+        if not _ok_result(res):
+            error = f"restore command failed (rc {_rc(res)}): {_detail(res)}"
+            _append_journal(root, {"target": name, "type": ttype,
+                                   "action": "restore", "ok": False,
+                                   "error": error})
+            results.append({"name": name, "type": ttype, "ok": False,
+                            "error": error})
+            continue
+        check = _verify_api(item, run, previous, {"applied": previous})
+        if check.get("state") != "in_sync":
+            error = ("verification failed: " + json.dumps(
+                {k: v for k, v in check.items() if k != "state"}))
+            _append_journal(root, {"target": name, "type": ttype,
+                                   "action": "restore", "ok": False,
+                                   "error": error})
+            results.append({"name": name, "type": ttype, "ok": False,
+                            "error": error})
+            continue
+        record = dict(prev)
+        record.update({"ok": True, "error": None, "restored_at": _now(),
+                       "applied": previous, "previous_applied": current,
+                       "entries": len(previous)})
+        if ttype == "windows_firewall":
+            record["rule"] = item["rule"]
+        _update_state(root, name, record)
+        _append_journal(root, {"target": name, "type": ttype,
+                               "action": "restore", "ok": True,
+                               "entries": len(previous)})
+        results.append({"name": name, "type": ttype, "ok": True,
+                        "status": "restored"})
+    ok = (not errors) and all(r.get("ok") for r in results)
+    return {"ok": ok, "mode": "apply" if apply else "dry-run",
+            "at": _now(), "applied": sum(1 for r in results
+                                         if r.get("status") == "restored"),
+            "failed": sum(1 for r in results if not r.get("ok")),
+            "results": results, "errors": errors}
+
+
+# ---------------------------------------------------------------------------
+# status
+# ---------------------------------------------------------------------------
+
+def targets_status(root) -> dict:
+    """Configured targets plus the last recorded reconcile state."""
+    configured, errors = configured_targets(root)
+    state = _load_state(root)
+    entries = _entries(root)
+    items = []
+    for target in configured:
+        record = state["targets"].get(target["name"]) or {}
+        item = {
+            "name": target["name"], "type": target["type"],
+            "desired": len(entries),
+            "ok": record.get("ok"),
+            "in_sync": record.get("in_sync"),
+            "error": record.get("error"),
+            "applied_at": record.get("applied_at"),
+            "applied_count": len(record.get("applied") or [])
+            if isinstance(record.get("applied"), list) else 0,
+            "backup": record.get("backup"),
+        }
+        if target["type"] in FILE_RENDERERS:
+            item["path"] = target["path"]
+        elif target["type"] == "windows_firewall":
+            item["rule"] = target["rule"]
+        items.append(item)
+    return {"ok": not errors, "count": len(items), "targets": items,
+            "errors": errors}

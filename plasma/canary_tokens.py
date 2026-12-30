@@ -532,7 +532,10 @@ def collect_dns_hits(root, events_path, since_minutes: int = 15,
     by_name = {str(t.get("fqdn") or "").lower().rstrip("."): t for t in tokens}
     state_path = root / DNS_STATE
     state = agentstate.read_json(state_path, {}) or {}
-    seen = set(state.get("seen") or []) if isinstance(state, dict) else set()
+    seen_list = [str(item) for item in (state.get("seen") or [])] \
+        if isinstance(state, dict) and isinstance(state.get("seen"), list) else []
+    seen = set(seen_list)
+    new_seen_order = list(seen_list)
     host = host or socket.gethostname() or "localhost"
     candidates = []
 
@@ -572,11 +575,12 @@ def collect_dns_hits(root, events_path, since_minutes: int = 15,
                     "appended": appended, "error": f"event append failed: {exc}",
                     "sysmon_error": sysmon_error}
         new_seen.add(key)
+        new_seen_order.append(key)
         appended += 1
         hits.append({"token_id": token["id"], "kind": "dns",
                      "fqdn": token.get("fqdn"), "event": event})
 
-    agentstate.write_json(state_path, {"seen": list(new_seen)[-MAX_SEEN:]})
+    agentstate.write_json(state_path, {"seen": new_seen_order[-MAX_SEEN:]})
     return {"checked": len(candidates), "hits": hits, "appended": appended,
             "error": None, "sysmon_error": sysmon_error}
 
@@ -651,7 +655,11 @@ def _read_new_hit_rows(root, max_bytes: int = 4 << 20):
         return [], state, state_path
     cut = blob.rfind(b"\n")
     if cut < 0:
-        return [], {"offset": offset, "size": size, "head": head}, state_path
+        # Carry the persisted dedupe set forward; dropping it re-alerted
+        # the whole hits file after a rotation/truncation.
+        next_state = dict(state)
+        next_state.update({"offset": offset, "size": size, "head": head})
+        return [], next_state, state_path
     consumed = offset + cut + 1
     rows = []
     for line in blob[:cut + 1].splitlines():
@@ -663,8 +671,11 @@ def _read_new_hit_rows(root, max_bytes: int = 4 << 20):
             continue
         if isinstance(row, dict):
             rows.append(row)
-    return rows, {"offset": consumed, "size": size,
-                  "head": _file_head(path, min(consumed, 512))}, state_path
+    next_state = dict(state)
+    next_state.update({
+        "offset": consumed, "size": size,
+        "head": _file_head(path, min(consumed, 512))})
+    return rows, next_state, state_path
 
 
 def collect_http_hits(root, events_path) -> dict:
@@ -674,7 +685,10 @@ def collect_http_hits(root, events_path) -> dict:
     rows, state, state_path = _read_new_hit_rows(root)
     if not isinstance(state, dict):
         state = {}
-    seen = set(state.get("seen") or [])
+    seen_list = [str(item) for item in (state.get("seen") or [])] \
+        if isinstance(state.get("seen"), list) else []
+    seen = set(seen_list)
+    new_seen_order = list(seen_list)
     appended = 0
     hits = []
     new_seen = set(seen)
@@ -694,10 +708,11 @@ def collect_http_hits(root, events_path) -> dict:
                     "appended": appended,
                     "error": f"event append failed: {exc}"}
         new_seen.add(key)
+        new_seen_order.append(key)
         appended += 1
         hits.append({"token_id": token["id"], "kind": "http",
                      "event": event})
-    state["seen"] = list(new_seen)[-MAX_SEEN:]
+    state["seen"] = new_seen_order[-MAX_SEEN:]
     agentstate.write_json(state_path, state)
     return {"checked": len(rows), "hits": hits, "appended": appended,
             "error": None}

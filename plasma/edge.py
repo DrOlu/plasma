@@ -103,13 +103,10 @@ def _parse_log_time(text: str) -> str | None:
             return _iso(datetime.fromtimestamp(number, tz=timezone.utc))
         except (OverflowError, OSError, ValueError):
             return None
-    try:
-        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
+    from .timeparse import parse_iso_datetime
+    stamp = parse_iso_datetime(value)
+    if stamp is not None:
         return _iso(stamp)
-    except ValueError:
-        pass
     match = re.match(
         r"^(\d{1,2})/([A-Za-z]{3}|\d{1,2})/(\d{4}):(\d{2}):(\d{2}):(\d{2})\s*"
         r"([+-]\d{4})?$", value)
@@ -148,6 +145,64 @@ def _split_request(request: str) -> tuple[str, str]:
     return "", str(request or "").strip()
 
 
+def _clean_forwarded_token(part) -> str:
+    """One X-Forwarded-For / RFC 7239 Forwarded entry -> bare address text."""
+    token = str(part or "").strip()
+    if not token:
+        return ""
+    if ";" in token:
+        token = token.split(";", 1)[0].strip()
+    if "=" in token:
+        key, _, value = token.partition("=")
+        if key.strip().lower() != "for":
+            return ""
+        token = value.strip()
+    token = token.strip().strip('"').strip("'")
+    if token.startswith("["):
+        end = token.find("]")
+        token = token[1:end] if end > 0 else token
+    # bare IPv4 with a port ("203.0.113.5:4711"): one colon + a dot
+    if token.count(":") == 1 and "." in token:
+        token = token.split(":", 1)[0]
+    return token.strip()
+
+
+def _ip_address(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    if address.version == 6 and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
+
+
+def _canonical_ip(value) -> str:
+    text = str(value or "").strip()
+    address = _ip_address(text)
+    return str(address) if address is not None else text
+
+
+def _xff_list(raw) -> list[str]:
+    if isinstance(raw, str):
+        parts = raw.split(",")
+    elif isinstance(raw, (list, tuple)):
+        parts = list(raw)
+    else:
+        return []
+    values: list[str] = []
+    for part in parts[:20]:
+        token = _clean_forwarded_token(part)
+        if not token or _ip_address(token) is None:
+            continue
+        if token not in values:
+            values.append(token[:64])
+    return values[:10]
+
+
 def _normalize(fields: dict, host: str) -> dict | None:
     ts = _parse_log_time(fields.get("ts") or "")
     if not ts:
@@ -164,7 +219,7 @@ def _normalize(fields: dict, host: str) -> dict | None:
             None, "") else 0
     except (TypeError, ValueError):
         status = 0
-    src = str(fields.get("src") or "").strip()[:64]
+    src = _canonical_ip(str(fields.get("src") or "").strip())[:64]
     user = str(fields.get("user") or "").strip()
     if user in ("-", ""):
         user = ""
@@ -186,11 +241,9 @@ def _normalize(fields: dict, host: str) -> dict | None:
         "description": f"{method or 'REQ'} {path} -> {status} from {src or '-'}",
         "score": 0.0,
     }
-    xff = fields.get("xff")
-    if isinstance(xff, (list, tuple)):
-        cleaned = [str(item)[:64] for item in xff[:10] if item]
-        if cleaned:
-            row["xff"] = cleaned
+    xff = _xff_list(fields.get("xff"))
+    if xff:
+        row["xff"] = xff
     return row
 
 
@@ -212,14 +265,7 @@ def _json_row(data: dict, host: str) -> dict | None:
                        "host_header")
     xff_raw = _first(data, "x_forwarded_for", "x-forwarded-for", "xff",
                      "forwarded_for", "forwarded")
-    xff = []
-    if isinstance(xff_raw, str):
-        for part in xff_raw.split(","):
-            candidate = part.strip().split(";")[0].strip()
-            if candidate:
-                xff.append(candidate)
-    elif isinstance(xff_raw, list):
-        xff = [str(item).strip() for item in xff_raw if str(item).strip()]
+    xff = _xff_list(xff_raw)
     fields = {
         "ts": ts, "src": src, "path": path, "request": request,
         "method": method, "status": status, "user": user, "ua": ua,
@@ -229,16 +275,16 @@ def _json_row(data: dict, host: str) -> dict | None:
 
 
 def _ip_in(value: str, networks) -> bool:
-    try:
-        address = ipaddress.ip_address(str(value).strip())
-    except ValueError:
+    address = _ip_address(value)
+    if address is None:
         return False
     for network in networks or ():
         try:
-            if address in ipaddress.ip_network(network, strict=False):
-                return True
+            parsed = ipaddress.ip_network(network, strict=False)
         except ValueError:
             continue
+        if address.version == parsed.version and address in parsed:
+            return True
     return False
 
 
@@ -272,13 +318,24 @@ def trusted_proxies(root=None) -> list[str]:
 
 
 def effective_source(row: dict, trusted=None) -> str:
-    """The client address to attribute: XFF when the peer is a trusted proxy."""
-    peer = str(row.get("peer_ip") or row.get("src_ip") or "").strip()
+    """The client address to attribute: XFF when the peer is a trusted proxy.
+
+    Walk the X-Forwarded-For chain right-to-left: each trusted proxy
+    appends the address it saw, so the right-most entry not in
+    ``trusted_proxies`` is the first hop we can believe. Reading left-to-
+    right lets a client-supplied header choose the value we attribute (and
+    later block). Non-IP garbage is ignored.
+    """
+    peer = _canonical_ip(str(row.get("peer_ip") or row.get("src_ip") or "").strip())
     xff = row.get("xff") or []
     if xff and trusted and peer and _ip_in(peer, trusted):
-        for candidate in xff:
-            if candidate and not _ip_in(candidate, trusted):
-                return str(candidate).strip()
+        for candidate in reversed(list(xff)):
+            address = _ip_address(_clean_forwarded_token(candidate))
+            if address is None:
+                continue
+            if _ip_in(str(address), trusted):
+                continue
+            return str(address)
     return peer
 
 
@@ -444,7 +501,9 @@ def probe_findings(rows: list[dict],
         if len(group) < ENUM_MIN_4XX:
             continue
         # Distinct paths in a window, using the full path as the value.
-        peak = _peak_window(group, window_s, lambda item: item[2] or "/")
+        peak = _peak_window(group, window_s, lambda item: item[2] or "/",
+                            min_distinct=ENUM_MIN_PATHS,
+                            min_count=ENUM_MIN_4XX)
         if peak.distinct < ENUM_MIN_PATHS or peak.count < ENUM_MIN_4XX:
             continue
         row = peak.peak_row or {}
@@ -471,7 +530,8 @@ def probe_findings(rows: list[dict],
     for src, group in login_groups.items():
         if len(group) < LOGIN_MIN_FAILS:
             continue
-        peak = _peak_window(group, window_s, lambda item: item[2] or "/")
+        peak = _peak_window(group, window_s, lambda item: item[2] or "/",
+                            min_count=LOGIN_MIN_FAILS)
         if peak.count < LOGIN_MIN_FAILS:
             continue
         users = Counter()
@@ -637,6 +697,7 @@ def probe_findings(rows: list[dict],
         # --- shared path-sequence signature across many sources ----------
         sequences: dict[str, list[str]] = defaultdict(list)
         sig_sources: dict[str, set] = defaultdict(set)
+        seq_has_error: dict[str, bool] = defaultdict(bool)
         for stamp, row in entries:
             if stamp.timestamp() < cutoff:
                 continue
@@ -644,9 +705,14 @@ def probe_findings(rows: list[dict],
             if not src:
                 continue
             seq = sequences[src]
-            if len(seq) < ARMY_SEQ_LEN:
-                seq.append(_norm_path(str(row.get("path") or "/")))
-            if len(seq) == ARMY_SEQ_LEN:
+            if len(seq) >= ARMY_SEQ_LEN:
+                continue
+            if _is_error(int(row.get("status") or 0)):
+                seq_has_error[src] = True
+            seq.append(_norm_path(str(row.get("path") or "/")))
+            if len(seq) == ARMY_SEQ_LEN and seq_has_error[src]:
+                # benign 200 health checks share sequences too; a probing
+                # tooling signature needs at least one error response.
                 sig_sources["|".join(seq)].add(src)
         army = [(sig, sorted(srcs)) for sig, srcs in sig_sources.items()
                 if len(srcs) >= ARMY_MIN_SOURCES]
@@ -678,11 +744,8 @@ def _norm_path(value: str) -> str:
 
 
 def _net24(value: str):
-    try:
-        address = ipaddress.ip_address(str(value).strip())
-    except ValueError:
-        return None
-    if address.version != 4:
+    address = _ip_address(value)
+    if address is None or address.version != 4:
         return None
     return str(ipaddress.ip_network(f"{address}/24", strict=False))
 
@@ -805,16 +868,13 @@ def follow_step(root, log_path, host: str | None = None, fmt: str = "auto",
             parsed.append((stamp, row))
     if not parsed:
         kept: list[dict] = []
-        newest = None
     else:
-        newest = parsed[-1][0] if all(
-            parsed[i][0] <= parsed[i + 1][0]
-            for i in range(len(parsed) - 1)) else max(item[0] for item in parsed)
+        newest = max(item[0] for item in parsed)
         keep_seconds = max(int(window_minutes) * 60, 600) + 300
         cutoff = newest.timestamp() - keep_seconds
-        kept = [_compact_row(row) for stamp, row in parsed
+        ordered = sorted(parsed, key=lambda item: item[0])
+        kept = [_compact_row(row) for stamp, row in ordered
                 if stamp.timestamp() >= cutoff]
-        kept.sort(key=lambda row: str(row.get("ts") or ""))
         kept = kept[-FOLLOW_MAX_ROWS:]
     hll = sketch.HLL()
     for row in kept:
@@ -828,8 +888,13 @@ def follow_step(root, log_path, host: str | None = None, fmt: str = "auto",
         "updated_at": _now_iso(),
     }
     if len(state["logs"]) > 20:
-        for stale in list(state["logs"].keys())[:-20]:
-            state["logs"].pop(stale, None)
+        # Evict by updated_at (the just-followed log is newest), not by
+        # insertion order: otherwise the active log's fresh state could be
+        # dropped and every run would reseed from the 8 MB tail.
+        ordered_logs = sorted(
+            state["logs"].items(),
+            key=lambda item: str((item[1] or {}).get("updated_at") or ""))
+        state["logs"] = dict(ordered_logs[-20:])
     _save_follow_state(root, state)
     counts = Counter(f["type"] for f in findings)
     return {

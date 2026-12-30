@@ -118,25 +118,22 @@ def parse_time(value, now=None):
             }[unit]
             stamp = (now or datetime.now(timezone.utc)) - delta
         else:
-            try:
-                stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
-            except ValueError as exc:
+            from .timeparse import parse_iso_datetime
+            stamp = parse_iso_datetime(text)
+            if stamp is None:
                 raise QueryError(
                     f"invalid time {value!r}; use an ISO timestamp or a "
-                    "duration such as 15m, 1h or 2d") from exc
+                    "duration such as 15m, 1h or 2d")
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
     return stamp.astimezone(timezone.utc)
 
 
 def _row_time(row):
-    try:
-        stamp = datetime.fromisoformat(str(row.get("ts", "")).replace(
-            "Z", "+00:00"))
-    except ValueError:
+    from .timeparse import parse_iso_datetime
+    stamp = parse_iso_datetime(row.get("ts"))
+    if stamp is None:
         return None
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
     return stamp.astimezone(timezone.utc)
 
 

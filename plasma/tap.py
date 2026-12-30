@@ -21,6 +21,7 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from .redact import redact_text
@@ -32,7 +33,26 @@ TAP_PROVIDER_ALIASES = {
     "dotnet": "Microsoft-Windows-DotNETRuntime",
     "schannel": "Microsoft-Windows-Schannel",
     "security": "Microsoft-Windows-Security-Auditing",
+    # Kernel-sourced manifest providers consumable from an elevated
+    # user-mode trace session (no driver): authoritative process/image,
+    # per-process network, registry writes and file create/delete.
+    "kernel-process": "Microsoft-Windows-Kernel-Process",
+    "kernel-network": "Microsoft-Windows-Kernel-Network",
+    "kernel-registry": "Microsoft-Windows-Kernel-Registry",
+    "kernel-file": "Microsoft-Windows-Kernel-File",
+    # Microsoft-Windows-Threat-Intelligence is the kernel ETW-TI provider.
+    # Subscribing needs an ELAM-signed antimalware PPL consumer; the alias
+    # is accepted so a PPL-wrapped tap (research) can consume it, and
+    # `plasma tap etwti` reports honestly whether this host is eligible.
+    "etwti": "Microsoft-Windows-Threat-Intelligence",
 }
+KERNEL_PROVIDERS = ("kernel-process", "kernel-network", "kernel-registry",
+                    "kernel-file")
+TAP_PROVIDER_GROUPS = {
+    "gap": ["powershell", "wmi", "dns"],
+    "kernel": list(KERNEL_PROVIDERS),
+}
+ETWTI_PROVIDER = "Microsoft-Windows-Threat-Intelligence"
 SEVERITY_SCORE = {"info": 0.1, "low": 0.3, "medium": 0.5, "high": 0.8, "critical": 1.0}
 _TECHNIQUE = re.compile(r"^T\d{4}(\.\d{3})?$")
 _DURATION = re.compile(r"^(\d+)([smh]?)$")
@@ -147,11 +167,65 @@ def _clip(value, limit):
     return text[:limit] if len(text) > limit else text
 
 
+_ALIAS_BY_PROVIDER = {full.lower(): alias for alias, full in TAP_PROVIDER_ALIASES.items()}
+_IP_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:%-]{1,63}$")
+
+
+def _provider_alias(provider) -> str:
+    name = str(provider or "").strip()
+    return _ALIAS_BY_PROVIDER.get(name.lower(), name.lower())
+
+
+def _kind_for(alias: str, event_id: int) -> str:
+    if alias == "kernel-process":
+        if event_id in (1, 2):
+            return "process"
+        if event_id in (5, 6):
+            return "image_load"
+        return "alert"
+    if alias == "kernel-network":
+        return "network"
+    if alias == "kernel-registry":
+        return "registry"
+    if alias == "kernel-file":
+        return "file"
+    return "alert"
+
+
+def _safe_int(value, maximum: int = 2_147_483_647):
+    text = str(value if value is not None else "").strip()
+    if not text or not text.isdigit():
+        return None
+    number = int(text)
+    return number if number <= maximum else None
+
+
+def _basename(path):
+    text = str(path or "").replace("/", "\\")
+    name = text.rsplit("\\", 1)[-1].strip()
+    return name[:260] if name else None
+
+
 def normalize_match(row: dict, host: str = "localhost") -> dict:
-    """Map one tap match JSON row to a strict PlasmaEvent dict."""
+    """Map one tap match JSON row to a strict PlasmaEvent dict.
+
+    Gap-provider matches normalise to ``kind="alert"``. Kernel provider
+    matches (Kernel-Process/File/Registry/Network) carry their telemetry
+    kind (process, image_load, file, registry, network) with the mapped
+    identity fields, so the same detectors can consume kernel-sourced
+    rows without a driver. ETW-TI matches stay alerts with the calling /
+    target process ids in the description.
+    """
     props = row.get("props") or {}
+    if not isinstance(props, dict):
+        props = {}
     severity = row.get("severity") if row.get("severity") in SEVERITY_SCORE else "low"
-    event_id = row.get("event_id") or 0
+    try:
+        event_id = max(int(row.get("event_id") or 0), 1)
+    except (TypeError, ValueError):
+        event_id = 1
+    alias = _provider_alias(row.get("provider"))
+    kind = _kind_for(alias, event_id)
     alert_id = _clip("tap:" + str(row.get("rule", "unknown")), 64)
     cmdline = props.get("ScriptBlockText") or props.get("CommandLine")
     if cmdline is not None:
@@ -167,6 +241,54 @@ def normalize_match(row: dict, host: str = "localhost") -> dict:
         f"/{row.get('event_name') or event_id} ({row.get('field')})",
         _clip(snippet, 300),
     ]
+    description = _clip(" - ".join(p for p in description_parts if p), 2048)
+    if alias == "etwti":
+        ids = []
+        if props.get("CallingProcessId") not in (None, ""):
+            ids.append(f"calling={props.get('CallingProcessId')}")
+        if props.get("TargetProcessId") not in (None, ""):
+            ids.append(f"target={props.get('TargetProcessId')}")
+        if props.get("CallingThreadId") not in (None, ""):
+            ids.append(f"thread={props.get('CallingThreadId')}")
+        if ids:
+            description = _clip(f"{description} [{' '.join(ids)}]", 2048)
+
+    image_name = props.get("ImageName")
+    if image_name is not None:
+        image_name = redact_text(str(image_name))
+    process_name = _clip(props.get("ProcessName"), 260)
+    image = None
+    pid = _safe_int(row.get("pid"))
+    ppid = None
+    if alias == "kernel-process":
+        pid = _safe_int(props.get("ProcessID")) or pid
+        ppid = _safe_int(props.get("ParentProcessID"))
+        image = _clip(image_name, 4096)
+        process_name = _basename(image)
+    elif alias == "kernel-network":
+        pid = _safe_int(props.get("PID")) or pid
+    elif alias == "etwti":
+        pid = _safe_int(props.get("CallingProcessId")) or pid
+
+    dest_ip = None
+    dest_port = None
+    registry_path = None
+    if alias == "kernel-network":
+        candidate = str(props.get("daddr") or "").strip()
+        if _IP_PATTERN.match(candidate):
+            dest_ip = candidate
+        dest_port = _safe_int(props.get("dport"), 65535)
+    elif alias == "kernel-registry":
+        key = str(props.get("KeyName") or props.get("RelativeName") or "").strip()
+        value = str(props.get("ValueName") or "").strip()
+        if key and value:
+            registry_path = _clip(f"{key}\\{value}", 4096)
+        elif key or value:
+            registry_path = _clip(key or value, 4096)
+
+    file_source = props.get("Path") or props.get("FileName")
+    file_path = (_clip(redact_text(str(file_source)), 4096)
+                 if file_source else None)
     # ASCII-only joiner: event JSONL travels through Windows pipes (WinRM,
     # console codepages) where smart punctuation gets mangled into quote
     # bytes that break line-JSON parsers on the far side.
@@ -174,25 +296,179 @@ def normalize_match(row: dict, host: str = "localhost") -> dict:
         "ts": row.get("ts"),
         "host": host,
         "source": "tap",
-        "kind": "alert",
-        "event_id": max(int(event_id), 1),
+        "kind": kind,
+        "event_id": event_id,
         "severity": severity,
         "score": SEVERITY_SCORE[severity],
-        "action": "logged",
+        "action": "logged" if kind == "alert" else "observed",
         "technique": technique,
         "alert_id": alert_id,
-        "description": _clip(" - ".join(p for p in description_parts if p), 2048),
-        "pid": int(row["pid"]) if str(row.get("pid") or "").isdigit() and
-               int(row["pid"]) <= 2_147_483_647 else None,
-        "process": _clip(props.get("ProcessName"), 260),
+        "description": description,
+        "pid": pid,
+        "ppid": ppid,
+        "process": process_name,
+        "image": image,
         "user": _clip(props.get("TargetUserName") or props.get("SubjectUserName"), 128),
         "cmdline": _clip(cmdline, 8192),
         "dns_query": _clip(props.get("QueryName"), 253),
-        "file_path": _clip(redact_text(props.get("Path") or props.get("FileName"))
-                            if (props.get("Path") or props.get("FileName")) else None,
-                            4096),
+        "file_path": file_path,
+        "dest_ip": dest_ip,
+        "dest_port": dest_port,
+        "registry_path": registry_path,
     }
     return {k: v for k, v in event.items() if v is not None}
+
+
+# ---------------------------------------------------------------------------
+# providers + ETW-TI readiness
+# ---------------------------------------------------------------------------
+
+def expand_providers(values) -> tuple[list[str], list[str]]:
+    """Expand a comma list / list of provider names and group names.
+
+    Returns ``(providers, unknown)`` preserving order without duplicates.
+    Groups: ``gap`` (PowerShell/WMI/DNS), ``kernel`` (the four kernel
+    manifest providers). Aliases are the keys of TAP_PROVIDER_ALIASES.
+    """
+    if isinstance(values, str):
+        tokens = [part.strip() for part in values.split(",") if part.strip()]
+    else:
+        tokens = [str(part).strip() for part in (values or [])
+                  if str(part).strip()]
+    expanded: list[str] = []
+    unknown: list[str] = []
+    for token in tokens:
+        if token in TAP_PROVIDER_GROUPS:
+            for item in TAP_PROVIDER_GROUPS[token]:
+                if item not in expanded:
+                    expanded.append(item)
+        elif token in TAP_PROVIDER_ALIASES:
+            if token not in expanded:
+                expanded.append(token)
+        else:
+            unknown.append(token)
+    return expanded, unknown
+
+
+_PROTECTION_SIGNERS = {
+    0: "none", 1: "authenticode", 2: "codegen", 3: "antimalware",
+    4: "lsa", 5: "windows", 6: "winTcb", 7: "winSystem", 8: "app",
+}
+_PROTECTION_TYPES = {0: "none", 1: "light", 2: "protected"}
+ETWTI_REQUIRES = ("ELAM-signed antimalware PPL consumer "
+                  "(Microsoft ELAM certificate); Plasma ships no kernel driver")
+ETWTI_HINT = ("ETW-TI is gated behind an ELAM-signed antimalware PPL process. "
+              "Without one, use the user-mode kernel providers "
+              "(kernel-process, kernel-network, kernel-registry, kernel-file).")
+
+
+def _default_probe_runner(cmd, timeout=15):
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
+                              timeout=timeout, check=False)
+        return {"rc": proc.returncode, "stdout": proc.stdout or "",
+                "stderr": proc.stderr or ""}
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"rc": 127, "stdout": "", "stderr": str(exc)}
+
+
+def _is_admin() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:  # noqa: BLE001 - readiness probe must never raise
+        return False
+
+
+def _process_protection_level():
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        ntdll = ctypes.WinDLL("ntdll")
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        ntdll.NtQueryInformationProcess.argtypes = [
+            wintypes.HANDLE, ctypes.c_ulong, ctypes.c_void_p,
+            ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
+        ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+        level = ctypes.c_ubyte(0)
+        returned = ctypes.c_ulong(0)
+        status = ntdll.NtQueryInformationProcess(
+            kernel32.GetCurrentProcess(), 61, ctypes.byref(level), 1,
+            ctypes.byref(returned))
+        return int(level.value) if status == 0 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def etwti_status(runner=None, platform=None, protection_fn=None,
+                 admin_fn=None) -> dict:
+    """Report whether this host can subscribe to ETW-TI (read-only).
+
+    ``ProcessProtectionInformation`` (class 61) tells us whether the
+    current process is an ELAM-signed antimalware PPL consumer; the
+    provider is registered by ntoskrnl on modern Windows. Never opens a
+    trace here — ``plasma tap etwti --probe`` does that explicitly.
+    """
+    plat = sys.platform if platform is None else platform
+    probe = runner or _default_probe_runner
+    detect_protection = protection_fn or _process_protection_level
+    detect_admin = admin_fn or _is_admin
+    status = {
+        "ok": True,
+        "provider": ETWTI_PROVIDER,
+        "supported": plat == "win32",
+        "provider_present": False,
+        "admin": False,
+        "protection_level": None,
+        "protection": "unknown",
+        "eligible": False,
+        "requires": ETWTI_REQUIRES,
+        "hint": ETWTI_HINT,
+        "detail": "ETW-TI is a Windows kernel provider; this host is not Windows",
+    }
+    if plat != "win32":
+        return status
+    result = probe(["logman", "query", "providers", ETWTI_PROVIDER], 15) or {}
+    stdout = str(result.get("stdout") or "")
+    status["provider_present"] = bool(
+        result.get("rc") == 0 and ETWTI_PROVIDER.lower() in stdout.lower())
+    status["admin"] = bool(detect_admin())
+    level = detect_protection()
+    if level is not None:
+        status["protection_level"] = level
+        signer = _PROTECTION_SIGNERS.get((level >> 4) & 0xF,
+                                         f"signer{(level >> 4) & 0xF}")
+        ptype = _PROTECTION_TYPES.get(level & 0xF, f"type{level & 0xF}")
+        status["protection"] = "none" if level == 0 else f"{signer}-{ptype}"
+    eligible = bool(
+        status["provider_present"] and level is not None
+        and ((level >> 4) & 0xF) == 3 and (level & 0xF) in (1, 2))
+    status["eligible"] = eligible
+    if eligible:
+        status["detail"] = ("antimalware PPL process detected and the ETW-TI "
+                            "provider is registered — run `plasma tap run "
+                            "--providers etwti`")
+    elif not status["provider_present"]:
+        status["detail"] = ("Microsoft-Windows-Threat-Intelligence provider "
+                            "is not registered on this build")
+    elif level is None:
+        status["detail"] = ("could not read process protection level; ETW-TI "
+                            "requires an ELAM-signed antimalware PPL consumer")
+    elif level == 0:
+        status["detail"] = ("user-mode process is not protected; ETW-TI "
+                            "requires an ELAM-signed antimalware PPL consumer "
+                            "(no kernel driver shipped)")
+    else:
+        status["detail"] = ("process protection signer is not antimalware; "
+                            "ETW-TI requires an ELAM-signed antimalware PPL "
+                            "consumer")
+    return status
 
 
 def collect(matches_path, events_path, host: str = "localhost") -> dict:

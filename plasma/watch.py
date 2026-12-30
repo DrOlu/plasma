@@ -32,7 +32,9 @@ MAX_SWEEP_FINDINGS = 60
 HEARTBEAT_FILE = "watch-heartbeat.json"
 HEARTBEAT_MAX_AGE_MINUTES = 30
 HIGH_CRITICALITY = 8.0
-_ACCOUNT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@$-]{0,63}$")
+_ACCOUNT_RE = re.compile(
+    r"^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\)?"
+    r"[A-Za-z0-9][A-Za-z0-9._@$-]{0,63}$")
 
 
 def _events_path(root) -> Path:
@@ -79,8 +81,11 @@ def _canary_account_findings(root, accounts) -> list[dict]:
                  "detail": str(answer["error"])[:200]}]
     state_path = Path(root) / CANARY_ACCOUNT_STATE
     state = agentstate.read_json(state_path, {}) or {}
-    seen = set(state.get("seen") or []) if isinstance(state, dict) else set()
+    seen_list = [str(item) for item in (state.get("seen") or [])] \
+        if isinstance(state, dict) and isinstance(state.get("seen"), list) else []
+    seen = set(seen_list)
     new_seen = set(seen)
+    new_seen_order = list(seen_list)
     findings = []
     for hit in answer.get("hits") or []:
         if not isinstance(hit, dict):
@@ -106,7 +111,8 @@ def _canary_account_findings(root, accounts) -> list[dict]:
             "ts": hit.get("when"),
         })
         new_seen.add(key)
-    agentstate.write_json(state_path, {"seen": list(new_seen)[-2000:]})
+        new_seen_order.append(key)
+    agentstate.write_json(state_path, {"seen": new_seen_order[-2000:]})
     return findings
 
 
@@ -192,9 +198,12 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
     seen_alert_rows = 0
     if alert_state_path.exists():
         try:
-            seen_alert_rows = int(json.loads(
-                alert_state_path.read_text(encoding="utf-8-sig")).get("seen_alert_rows", 0))
-        except (ValueError, json.JSONDecodeError):
+            loaded_alert_state = json.loads(
+                alert_state_path.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_alert_state, dict):
+                seen_alert_rows = int(
+                    loaded_alert_state.get("seen_alert_rows") or 0)
+        except (OSError, ValueError, TypeError):
             seen_alert_rows = 0
     new_alert_rows = max(0, alert_rows - seen_alert_rows)
     if new_alert_rows > since_alerts:
@@ -246,14 +255,25 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
                     seen_sigs = loaded
             except (OSError, json.JSONDecodeError, ValueError):
                 seen_sigs = {}
-            new_sigs = dict(seen_sigs)
+            # Keyed by chain type -> bounded list of recent signatures, so
+            # two concurrent stories of the same type each alert once
+            # instead of overwriting one slot and re-alerting forever.
+            new_sigs: dict = {}
+            for key, value in (seen_sigs or {}).items():
+                if isinstance(value, list):
+                    new_sigs[str(key)] = [str(v) for v in value][-20:]
+                elif value:
+                    new_sigs[str(key)] = [str(value)]
             for f in cres.get("findings", []):
                 first = (f.get("events") or [{}])[0]
                 sig = (f"{f.get('type')}:{first.get('ts')}:"
                        f"{','.join(f.get('users') or [])}")
-                if seen_sigs.get(str(f.get("type"))) == sig:
+                ftype = str(f.get("type"))
+                bucket = new_sigs.setdefault(ftype, [])
+                if sig in bucket:
                     continue
-                new_sigs[str(f.get("type"))] = sig
+                bucket.append(sig)
+                new_sigs[ftype] = bucket[-20:]
                 findings.append({"type": f["type"], "score": f["score"],
                                  "detail": str(f["detail"])[:200],
                                  "users": f.get("users"),
@@ -489,7 +509,7 @@ def _incremental_rows(root, store, seed_rows=None) -> list[dict]:
         stamp = _row_time(row)
         if stamp is not None:
             parsed.append((stamp, row))
-    parsed.sort(key=lambda item: str(item[1].get("ts") or ""))
+    parsed.sort(key=lambda item: item[0])
     if parsed:
         newest = parsed[-1][0]
         cutoff = newest.timestamp() - SWARM_RETENTION_SECONDS
@@ -545,6 +565,9 @@ def _swarm_findings(root, seed_rows=None) -> list[dict]:
             sig = _swarm_sig(finding)
             if state.get(key) == sig:
                 continue
+            # Move refreshed keys to the end so bounded eviction drops the
+            # least-recently-seen actor, not the oldest inserted one.
+            new_state.pop(key, None)
             new_state[key] = sig
             entry = {
                 "type": finding.get("type"), "score": finding.get("score"),
@@ -597,8 +620,11 @@ def _canary_spn_findings(root, spns, rows=None) -> list[dict]:
     lowered = [(spn, spn.lower()) for spn in spns]
     state_path = Path(root) / CANARY_SPN_STATE
     state = agentstate.read_json(state_path, {}) or {}
-    seen = set(state.get("seen") or []) if isinstance(state, dict) else set()
+    seen_list = [str(item) for item in (state.get("seen") or [])] \
+        if isinstance(state, dict) and isinstance(state.get("seen"), list) else []
+    seen = set(seen_list)
     new_seen = set(seen)
+    new_seen_order = list(seen_list)
     found: list[dict] = []
     for row in rows or []:
         if not isinstance(row, dict):
@@ -620,6 +646,7 @@ def _canary_spn_findings(root, spns, rows=None) -> list[dict]:
             if key in new_seen:
                 break
             new_seen.add(key)
+            new_seen_order.append(key)
             found.append({
                 "type": "canary_spn_ticketed", "score": 10,
                 "key": f"spn:{spn}", "service": spn,
@@ -632,7 +659,7 @@ def _canary_spn_findings(root, spns, rows=None) -> list[dict]:
             })
             break
     if new_seen != seen:
-        agentstate.write_json(state_path, {"seen": list(new_seen)[-2000:]})
+        agentstate.write_json(state_path, {"seen": new_seen_order[-2000:]})
     return found
 
 
@@ -682,18 +709,24 @@ def verify_heartbeat(root, max_age_minutes: float = HEARTBEAT_MAX_AGE_MINUTES,
         (str(data.get("prev") or "") + "|" + canonical).encode("utf-8")
     ).hexdigest()
     chain_ok = bool(stored) and stored == expected
+    future = False
     try:
         stamp = time.strptime(str(data.get("ts") or ""),
                               "%Y-%m-%dT%H:%M:%SZ")
         import calendar
         epoch = calendar.timegm(stamp)
-        age = max(0.0, ((time.time() if now is None else float(now))
-                        - epoch) / 60.0)
+        now_epoch = time.time() if now is None else float(now)
+        delta = now_epoch - epoch
+        # A heartbeat timestamp far in the future (skewed/replayed clock)
+        # must not look fresh forever.
+        future = delta < -300
+        age = max(0.0, delta / 60.0)
     except (ValueError, TypeError):
         age = None
-    fresh = age is not None and age <= max(1.0, float(max_age_minutes))
+    fresh = (age is not None and not future
+             and age <= max(1.0, float(max_age_minutes)))
     return {"ok": bool(chain_ok and fresh), "exists": True,
-            "fresh": fresh, "chain_ok": chain_ok,
+            "fresh": fresh, "chain_ok": chain_ok, "future": future,
             "age_minutes": round(age, 1) if age is not None else None,
             "seq": data.get("seq"), "digest": stored[:16]}
 

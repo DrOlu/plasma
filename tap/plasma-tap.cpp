@@ -45,6 +45,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -60,6 +61,11 @@ std::wstring CanonicalProvider(const std::wstring& alias) {
     if (alias == L"dotnet") return L"Microsoft-Windows-DotNETRuntime";
     if (alias == L"schannel") return L"Microsoft-Windows-Schannel";
     if (alias == L"security") return L"Microsoft-Windows-Security-Auditing";  // Security channel provider per TDH
+    if (alias == L"kernel-process") return L"Microsoft-Windows-Kernel-Process";
+    if (alias == L"kernel-network") return L"Microsoft-Windows-Kernel-Network";
+    if (alias == L"kernel-registry") return L"Microsoft-Windows-Kernel-Registry";
+    if (alias == L"kernel-file") return L"Microsoft-Windows-Kernel-File";
+    if (alias == L"etwti") return L"Microsoft-Windows-Threat-Intelligence";
     return alias;  // full names pass straight through
 }
 
@@ -67,6 +73,15 @@ unsigned long long KeywordsFor(const std::wstring& canonical) {
     // .NET Runtime at "all keywords, verbose" is hundreds of events/second;
     // a narrow mask (Loader | Security) keeps it useful without a firehose.
     if (canonical == L"Microsoft-Windows-DotNETRuntime") return 0x400000000002ULL;
+    // Kernel manifest providers: enable only the task keyword families the
+    // tap has rules for, so thread/read/query firehoses never reach the
+    // callback. Process 0x10 | Image 0x40; IPv4 0x10 | IPv6 0x20;
+    // SetValueKey 0x100 | DeleteValueKey 0x200 | CreateKey 0x1000 |
+    // DeleteKey 0x4000; File Create 0x80 | DeletePath 0x400.
+    if (canonical == L"Microsoft-Windows-Kernel-Process") return 0x50ULL;
+    if (canonical == L"Microsoft-Windows-Kernel-Network") return 0x30ULL;
+    if (canonical == L"Microsoft-Windows-Kernel-Registry") return 0x5300ULL;
+    if (canonical == L"Microsoft-Windows-Kernel-File") return 0x480ULL;
     return 0xFFFFFFFFFFFFFFFFULL;
 }
 
@@ -110,6 +125,16 @@ std::wstring Lower(std::wstring s) {
 bool ContainsCI(const std::wstring& haystack, const std::wstring& needle) {
     if (needle.empty()) return true;
     return Lower(haystack).find(Lower(needle)) != std::wstring::npos;
+}
+
+int SeverityRank(const std::wstring& severity) {
+    std::wstring s = Lower(severity);
+    if (s == L"critical") return 5;
+    if (s == L"high") return 4;
+    if (s == L"medium") return 3;
+    if (s == L"low") return 2;
+    if (s == L"info") return 1;
+    return 0;
 }
 
 std::vector<std::wstring> Split(const std::wstring& line, wchar_t sep) {
@@ -222,6 +247,9 @@ struct Stats {
     std::atomic<unsigned long long> matches{0};
     std::atomic<bool> overflow{false};
     std::mutex file_mutex;
+    // Bounded match buffer held in memory until the window closes so the
+    // cap keeps the highest-severity matches, not the first arrivals.
+    std::vector<std::pair<int, std::string>> buffered;
 };
 
 // fields worth carrying from any of our providers (try each event, keep hits)
@@ -232,6 +260,16 @@ const wchar_t* kFieldCandidates[] = {
     L"NamespaceName", L"Query", L"Operation", L"ProviderName", L"ClientMachine",
     L"ProcessName", L"NewProcessName", L"Application", L"FileName",
     L"TargetUserName", L"SubjectUserName",
+    // Kernel providers (Kernel-Process / Kernel-Registry / Kernel-File).
+    L"ImageName", L"KeyName", L"RelativeName", L"BaseName", L"ValueName",
+};
+
+// Numeric fields parsed into decimal strings so rules can match ports or
+// pids exactly (rule field prefix '=') and normalization can map them.
+const wchar_t* kNumericFieldCandidates[] = {
+    L"PID", L"ProcessID", L"ParentProcessID", L"SessionID", L"ThreadID",
+    L"CallingProcessId", L"TargetProcessId", L"OriginalProcessId",
+    L"CallingThreadId", L"TargetThreadId", L"dport", L"sport", L"size",
 };
 
 std::wstring ParseStringField(krabs::parser& parser, const wchar_t* field) {
@@ -247,6 +285,57 @@ std::wstring ParseStringField(krabs::parser& parser, const wchar_t* field) {
         } catch (...) {
             return L"";
         }
+    }
+}
+
+template <typename T>
+bool TryNumericField(krabs::parser& parser, const wchar_t* field, std::wstring* out) {
+    try {
+        T value = parser.parse<T>(field);
+        *out = std::to_wstring(static_cast<unsigned long long>(value));
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+std::wstring ParseNumericField(krabs::parser& parser, const wchar_t* field) {
+    std::wstring out;
+    if (TryNumericField<unsigned short>(parser, field, &out)) return out;
+    if (TryNumericField<unsigned int>(parser, field, &out)) return out;
+    if (TryNumericField<unsigned long long>(parser, field, &out)) return out;
+    return L"";
+}
+
+std::wstring HexByte(unsigned char v) {
+    static const wchar_t* digits = L"0123456789abcdef";
+    std::wstring out;
+    out.push_back(digits[(v >> 4) & 0xF]);
+    out.push_back(digits[v & 0xF]);
+    return out;
+}
+
+std::wstring FormatIpAddress(const krabs::ip_address& ip) {
+    if (ip.is_ipv6) {
+        const unsigned char* b = ip.v6;
+        std::wstring out;
+        for (int i = 0; i < 8; ++i) {
+            if (i) out.push_back(L':');
+            out += HexByte(b[i * 2]);
+            out += HexByte(b[i * 2 + 1]);
+        }
+        return out;
+    }
+    const unsigned char* b = reinterpret_cast<const unsigned char*>(&ip.v4);
+    return std::to_wstring(b[0]) + L"." + std::to_wstring(b[1]) + L"." +
+           std::to_wstring(b[2]) + L"." + std::to_wstring(b[3]);
+}
+
+std::wstring ParseIpField(krabs::parser& parser, const wchar_t* field) {
+    try {
+        return Clip(FormatIpAddress(parser.parse<krabs::ip_address>(field)));
+    } catch (...) {
+        return L"";
     }
 }
 
@@ -266,7 +355,7 @@ int main(int argc, char** argv) {
     std::wstring providers_csv = L"powershell,wmi,dns";
     std::wstring session = L"PlasmaTap";
     unsigned long for_seconds = 0;
-    unsigned long max_matches = 500;
+    size_t max_matches = 500;
     bool selftest = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -281,6 +370,8 @@ int main(int argc, char** argv) {
         else if (a == "--selftest") selftest = true;
         else { fprintf(stderr, "unknown arg %s\n", a.c_str()); return 2; }
     }
+
+    if (max_matches < 1) max_matches = 1;
 
     std::vector<Rule> rules;
     std::string err;
@@ -308,6 +399,7 @@ int main(int argc, char** argv) {
     Stats stats;
     std::vector<std::unique_ptr<krabs::provider<>>> providers;
     std::vector<std::wstring> enabled, unresolved;
+    int enable_failed = 0;
 
     for (const auto& canonical : requested) {
         GUID g;
@@ -329,32 +421,57 @@ int main(int argc, char** argv) {
                     std::wstring v = ParseStringField(parser, f);
                     if (!v.empty()) props.emplace_back(f, v);
                 }
+                for (const wchar_t* f : kNumericFieldCandidates) {
+                    std::wstring v = ParseNumericField(parser, f);
+                    if (!v.empty()) props.emplace_back(f, v);
+                }
+                const wchar_t* kIpFields[] = {L"daddr", L"saddr"};
+                for (const wchar_t* f : kIpFields) {
+                    std::wstring v = ParseIpField(parser, f);
+                    if (!v.empty()) props.emplace_back(f, v);
+                }
 
-                // deterministic match pass
+                // deterministic match pass: highest severity wins per
+                // event (ties keep rule-file order)
                 const Rule* hit = nullptr;
                 std::wstring hit_field, hit_value;
+                int hit_rank = -1;
+                auto consider = [&](const Rule& r, const std::wstring& f,
+                                    const std::wstring& v) {
+                    int rank = SeverityRank(r.severity);
+                    if (rank > hit_rank) {
+                        hit = &r; hit_field = f; hit_value = v; hit_rank = rank;
+                    }
+                };
                 for (const Rule& r : rules) {
                     if (r.provider != L"*" && Lower(r.provider) != Lower(pname)) continue;
                     if (r.event_id != 0 && r.event_id != id) continue;
                     if (r.field.empty()) {
-                        if (ContainsCI(ename, r.needle)) { hit = &r; hit_field = L"event_name"; hit_value = ename; break; }
+                        if (ContainsCI(ename, r.needle)) consider(r, L"event_name", ename);
                     } else if (r.field == L"*") {
                         for (const auto& kv : props) {
-                            if (ContainsCI(kv.second, r.needle)) { hit = &r; hit_field = kv.first; hit_value = kv.second; break; }
+                            if (ContainsCI(kv.second, r.needle)) { consider(r, kv.first, kv.second); break; }
                         }
-                        if (hit) break;
+                    } else if (r.field[0] == L'=') {
+                        // Exact field=value match (e.g. =dport|4444).
+                        std::wstring want = Lower(r.field.substr(1));
+                        std::wstring needle = Lower(r.needle);
+                        for (const auto& kv : props) {
+                            if (Lower(kv.first) == want && Lower(kv.second) == needle) {
+                                consider(r, kv.first, kv.second); break;
+                            }
+                        }
                     } else {
                         for (const auto& kv : props) {
                             if (_wcsicmp(kv.first.c_str(), r.field.c_str()) == 0 &&
                                 ContainsCI(kv.second, r.needle)) {
-                                hit = &r; hit_field = kv.first; hit_value = kv.second; break;
+                                consider(r, kv.first, kv.second); break;
                             }
                         }
-                        if (hit) break;
                     }
+                    if (hit_rank >= 5) break;  // critical cannot be beaten
                 }
                 if (!hit) return;
-                if (stats.matches >= max_matches) { stats.overflow = true; return; }
 
                 std::ostringstream line;
                 line << "{\"ts\":\"" << IsoFromFT(schema.timestamp()) << "\""
@@ -383,22 +500,42 @@ int main(int argc, char** argv) {
                 }
                 line << "}}";
 
+                std::string rendered = line.str();
                 std::lock_guard<std::mutex> lock(stats.file_mutex);
-                std::ofstream out(out_path, std::ios::app);
-                out << line.str() << "\n";
-                stats.matches++;
+                if (stats.buffered.size() < max_matches) {
+                    stats.buffered.emplace_back(hit_rank, rendered);
+                    stats.matches++;
+                } else {
+                    stats.overflow = true;
+                    size_t weakest = 0;
+                    for (size_t i = 1; i < stats.buffered.size(); ++i) {
+                        if (stats.buffered[i].first < stats.buffered[weakest].first) {
+                            weakest = i;
+                        }
+                    }
+                    if (hit_rank > stats.buffered[weakest].first) {
+                        stats.buffered[weakest] = std::make_pair(hit_rank, rendered);
+                    }
+                }
             } catch (...) {
                 // a malformed event must never take the tap down
             }
         });
         providers.push_back(std::move(p));
-        trace.enable(*providers.back());
-        enabled.push_back(canonical);
+        try {
+            trace.enable(*providers.back());
+            enabled.push_back(canonical);
+        } catch (...) {
+            // e.g. ETW-TI without an ELAM-signed PPL consumer, or a kernel
+            // provider without elevation — record it and keep the rest.
+            providers.pop_back();
+            enable_failed++;
+        }
     }
 
     if (enabled.empty()) {
-        printf("{\"ok\":false,\"error\":\"no providers resolved\",\"unresolved\":%zu}\n",
-               unresolved.size());
+        printf("{\"ok\":false,\"error\":\"no providers enabled\",\"unresolved\":%zu,"
+               "\"enable_failed\":%d}\n", unresolved.size(), enable_failed);
         return 3;
     }
 
@@ -429,10 +566,23 @@ int main(int argc, char** argv) {
     }
     if (stopper.joinable()) stopper.join();
 
+    // Flush the bounded severity-prioritised match buffer to the matches file.
+    {
+        std::lock_guard<std::mutex> lock(stats.file_mutex);
+        if (!stats.buffered.empty()) {
+            std::ofstream out(out_path, std::ios::app);
+            for (const auto& item : stats.buffered) {
+                out << item.second << "\n";
+            }
+        }
+    }
+
     // final summary: counts only — the raw stream dies here
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
-           "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu}\n",
+           "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
+           "\"enable_failed\":%d}\n",
            stats.events.load(), stats.matches.load(),
-           stats.overflow.load() ? "true" : "false", enabled.size(), rules.size());
+           stats.overflow.load() ? "true" : "false", enabled.size(), rules.size(),
+           enable_failed);
     return rc;
 }

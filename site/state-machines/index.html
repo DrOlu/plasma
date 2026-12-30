@@ -821,6 +821,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#implicit-machines-formalised-in-1370" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implicit machines formalised in 1.37.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#inspecting-state" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1888,6 +1899,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#implicit-machines-formalised-in-1370" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implicit machines formalised in 1.37.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#inspecting-state" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2029,6 +2051,82 @@ transitions that could double-execute or leave a half-finished phase.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="implicit-machines-formalised-in-1370">Implicit machines formalised in 1.37.0<a class="headerlink" href="#implicit-machines-formalised-in-1370" title="Permanent link">&para;</a></h2>
+<p>Every state file, journal status and lease that used to be "implicit" now has
+a named <code>Machine</code> and a pure classifier in <code>plasma/lifecycle.py</code> (the
+persisted update machine stays in <code>plasma/statemachine.py</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Machine</th>
+<th>States</th>
+<th>Classifier</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Update</strong> (persisted <code>state/update.json</code>)</td>
+<td><code>idle → staged → verified → installing → installed → rotated</code>; <code>failed</code></td>
+<td><code>autoupdate._state</code> now advances without resetting; <code>statemachine.load</code> tolerates non-dict files</td>
+</tr>
+<tr>
+<td><strong>Enforce action</strong> (journal)</td>
+<td><code>dry-run</code>, <code>pending_approval</code>, <code>denied</code>, <code>approval_claimed</code>, <code>approved</code>, <code>applied</code>, <code>renewed</code>, <code>auto_undo</code>, <code>refused</code>, <code>failed</code>, <code>skipped</code></td>
+<td><code>enforce_state</code></td>
+</tr>
+<tr>
+<td><strong>Actuate plan / undo</strong></td>
+<td><code>proposed → applied → undone</code>; <code>failed</code></td>
+<td><code>plan_state</code></td>
+</tr>
+<tr>
+<td><strong>Approval</strong></td>
+<td><code>pending → approved → used</code>; <code>denied</code>, <code>expired</code>, <code>invalid</code></td>
+<td><code>approval_state</code></td>
+</tr>
+<tr>
+<td><strong>Blocklist entry</strong></td>
+<td><code>active → expired</code> / <code>removed</code></td>
+<td><code>blocklist_state</code></td>
+</tr>
+<tr>
+<td><strong>Edge follow log</strong></td>
+<td><code>new → streaming → rotated → reset</code>; <code>error</code></td>
+<td><code>edge_follow_state</code></td>
+</tr>
+<tr>
+<td><strong>Watch heartbeat chain</strong></td>
+<td><code>missing → genesis → chained</code>; <code>stale</code>, <code>tampered</code>, <code>future</code></td>
+<td><code>heartbeat_state</code></td>
+</tr>
+<tr>
+<td><strong>Inbox row</strong></td>
+<td><code>new → claimed → released</code> / <code>acked</code>; <code>parked</code></td>
+<td><code>inbox_state</code></td>
+</tr>
+<tr>
+<td><strong>Job</strong></td>
+<td><code>queued → running → succeeded</code> / <code>failed</code> / <code>cancelled</code> / <code>lost</code></td>
+<td><code>job_state</code></td>
+</tr>
+<tr>
+<td><strong>Edge push target</strong></td>
+<td><code>new → applied</code> / <code>in_sync</code> / <code>drifted</code> / <code>failed</code> / <code>restored</code></td>
+<td><code>edge_push_state</code></td>
+</tr>
+<tr>
+<td><strong>Indicator bundle</strong></td>
+<td><code>unsigned → signed → verified</code>; <code>tampered</code></td>
+<td><code>indicator_bundle_state</code></td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">state</span> <span class="n">machines</span>                 <span class="c"># full catalog as JSON (name/states/transitions)</span>
+<span class="n">plasma</span> <span class="n">state</span> <span class="n">audit</span> <span class="p">-</span><span class="n">-root</span> <span class="p">.</span><span class="n">plasma</span>     <span class="c"># read-only audit of state on disk</span>
+</code></pre></div>
+<p><code>state audit</code> reports unknown states, malformed rows, invalid edge-follow
+offsets and a broken heartbeat digest chain as issues (exit 2) without
+mutating anything. It never rewrites a state file.</p>
 <h2 id="inspecting-state">Inspecting state<a class="headerlink" href="#inspecting-state" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">update</span> <span class="n">check</span>                     <span class="c"># includes "state"</span>
 <span class="n">plasma</span> <span class="n">control</span> <span class="n">approvals</span> <span class="n">list</span>           <span class="c"># pending</span>
@@ -2037,6 +2135,8 @@ transitions that could double-execute or leave a half-finished phase.</p>
 <span class="n">plasma</span> <span class="n">control</span> <span class="n">tenants</span> <span class="n">list</span>
 <span class="n">plasma</span> <span class="n">whids</span> <span class="n">diagnose</span>                   <span class="c"># service phase + watchdog</span>
 <span class="n">plasma</span> <span class="n">trace</span> <span class="n">check</span>
+<span class="n">plasma</span> <span class="n">state</span> <span class="n">machines</span>
+<span class="n">plasma</span> <span class="n">state</span> <span class="n">audit</span> <span class="p">-</span><span class="n">-root</span> <span class="p">.</span><span class="n">plasma</span>
 </code></pre></div>
 <h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
 <ul>

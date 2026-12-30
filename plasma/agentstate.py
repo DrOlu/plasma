@@ -79,6 +79,18 @@ def write_json(path: Path, obj) -> None:
             except OSError:
                 pass
 
+def preserve_corrupt(path) -> None:
+    """Keep a copy of an unreadable state file before it gets overwritten."""
+    path = Path(path)
+    try:
+        if path.exists() and path.stat().st_size:
+            target = path.with_name(path.name + ".corrupt")
+            if not target.exists():
+                target.write_bytes(path.read_bytes())
+    except OSError:
+        pass
+
+
 @contextmanager
 def lock(path, timeout: float = 10.0, stale: float = 300.0):
     """Cross-process lock with a PID token and a stale-lock reclaim.

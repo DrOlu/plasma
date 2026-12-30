@@ -2281,21 +2281,51 @@ failure is <code>medium</code> (score 0.5). Duplicates are removed by hash. The
 <code>PlasmaIdentityPull</code> task runs the same bounded pull every 15 minutes.</p>
 <h2 id="etw-tap-the-on-demand-microphone">ETW tap — the on-demand microphone<a class="headerlink" href="#etw-tap-the-on-demand-microphone" title="Permanent link">&para;</a></h2>
 <p><code>plasma-tap.exe</code> (krabsetw) opens a trace session for a bounded window,
-matches events against 31 rules, prints JSONL matches, and exits. No
+matches events against 57 rules, prints JSONL matches, and exits. No
 service, no persistence, no standing driver of ours.</p>
-<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">tap</span> <span class="n">list</span>                                   <span class="c"># rules</span>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">tap</span> <span class="n">list</span>                                   <span class="c"># providers, groups, rules, ETW-TI status</span>
 <span class="n">plasma</span> <span class="n">tap</span> <span class="n">selftest</span>                               <span class="c"># compile + self-check</span>
-<span class="n">plasma</span> <span class="n">tap</span> <span class="n">run</span> <span class="p">-</span><span class="n">-providers</span> <span class="n">powershell</span><span class="p">,</span><span class="n">dns</span><span class="p">,</span><span class="n">wmi</span> <span class="p">-</span><span class="n">-for</span> <span class="n">10s</span> <span class="p">-</span><span class="n">-max-matches</span> <span class="n">500</span>
+<span class="n">plasma</span> <span class="n">tap</span> <span class="n">run</span> <span class="p">-</span><span class="n">-providers</span> <span class="n">gap</span> <span class="p">-</span><span class="n">-for</span> <span class="n">10s</span> <span class="p">-</span><span class="n">-max-matches</span> <span class="n">500</span>
+<span class="n">plasma</span> <span class="n">tap</span> <span class="n">run</span> <span class="p">-</span><span class="n">-providers</span> <span class="n">kernel</span> <span class="p">-</span><span class="n">-for</span> <span class="n">60s</span> <span class="p">-</span><span class="n">-events</span> <span class="n">data</span><span class="p">\</span><span class="n">events</span><span class="p">.</span><span class="n">jsonl</span>
+<span class="n">plasma</span> <span class="n">tap</span> <span class="n">etwti</span>                                  <span class="c"># honest ELAM/PPL eligibility report</span>
+<span class="n">plasma</span> <span class="n">tap</span> <span class="n">etwti</span> <span class="p">-</span><span class="n">-probe</span> <span class="p">-</span><span class="n">-for</span> <span class="n">2s</span>                 <span class="c"># bounded ETW-TI probe</span>
 </code></pre></div>
-<p>Providers: PowerShell (4104 script blocks), WMI activity, DNS client,
-.NET runtime, Schannel, and Security-Auditing aliases. Rules are
-case-insensitive substring matches on a named field, with <code>event_id = 0</code>
-meaning "any". Notable rules include <code>Invoke-Mimikatz</code>, <code>MiniDumpWriteDump</code>,
-<code>amsiInitFailed</code>, <code>IEX(New-Object Net.WebClient</code>, <code>Invoke-Shellcode</code>,
-<code>__EventFilter</code>/<code>ActiveScriptEventConsumer</code>, ngrok and trycloudflare
-queries.</p>
+<p><strong>Gap providers</strong> (<code>gap</code>): PowerShell (4104 script blocks), WMI activity, DNS
+client, .NET runtime, Schannel, and the Security-Auditing alias.</p>
+<p><strong>Kernel providers</strong> (<code>kernel</code>, elevated user-mode, no driver): 
+<code>Microsoft-Windows-Kernel-Process</code> (process start/stop, image load/unload),
+<code>Kernel-Network</code> (per-process TCP connect/transfer), <code>Kernel-Registry</code>
+(write keywords only: Set/Delete value, Create/Delete key) and <code>Kernel-File</code>
+(create/delete-path keywords only). Keyword masks are narrowed in the tap so
+thread/read/query firehoses never reach the callback. Kernel matches
+normalise to <code>kind=process|image_load|network|registry|file</code> PlasmaEvents
+(pid, ppid, image, dest_ip, dest_port, registry_path, file_path) while gap
+matches stay <code>kind=alert</code>.</p>
+<p><strong>Rules.</strong> Rules are case-insensitive substring matches on a named field
+(<code>event_id = 0</code> means "any"), <code>field=""</code> matches the event name, <code>field="*"</code>
+searches every parsed field, and a field prefixed with <code>=</code> matches the value
+exactly (<code>=dport|4444</code>, <code>=ValueName|ImagePath</code>). The tap keeps the
+highest-severity matching rule per event and buffers up to <code>--max-matches</code>
+matches in memory in priority order (a storm keeps critical/high matches
+rather than the first arrivals); only matched records are written. Notable
+rules include <code>Invoke-Mimikatz</code>, <code>MiniDumpWriteDump</code>, <code>amsiInitFailed</code>,
+<code>IEX(New-Object Net.WebClient</code>, <code>Invoke-Shellcode</code>, <code>-EncodedCommand</code>,
+<code>__EventFilter</code>/<code>ActiveScriptEventConsumer</code>, ngrok and trycloudflare queries,
+plus the kernel rules (execution/image load from temp/public/downloads,
+startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/service
+value writes, cloud-metadata connect, port 4444).</p>
+<p><strong>ETW-TI (Microsoft-Windows-Threat-Intelligence).</strong> Ten match-all rules
+(remote VM alloc/protect/map, remote APC, SetThreadContext, remote VM
+read/write, thread suspend, driver load/unload) are shipped behind the
+<code>etwti</code> provider alias. Subscribing requires an ELAM-signed antimalware PPL
+consumer, which Plasma does not ship: <code>plasma tap etwti</code> reports provider
+presence, account elevation, the process protection level read through
+<code>NtQueryInformationProcess(ProcessProtectionInformation)</code> and whether the
+running process is eligible (antimalware-light/protected). <code>--probe</code> opens a
+bounded ETW-TI window and reports the sidecar's honest result. Use
+<code>--providers kernel</code> for driverless kernel-sourced telemetry now.</p>
 <p>Tap exit codes are meaningful: <code>3</code> means the session could not be started
-(no admin rights or ETW unavailable) — the tap never pretends.</p>
+(no admin rights, ETW unavailable, or ETW-TI gated) — the tap never pretends.</p>
 <h2 id="deep-persistence-probe">Deep persistence probe<a class="headerlink" href="#deep-persistence-probe" title="Permanent link">&para;</a></h2>
 <p>Sysmon sees persistence <em>changes</em>; <code>plasma deep persistence</code> sees the
 whole picture:</p>

@@ -21,10 +21,19 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import flock
+from . import agentstate, flock
 
 SCHEMA = 1
 TERMINAL = ("succeeded", "failed", "cancelled", "lost")
+
+
+def _epoch(value):
+    import calendar
+    try:
+        return calendar.timegm(time.strptime(str(value),
+                                             "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
 PREVIEW_BYTES = 4000
 
 
@@ -47,10 +56,21 @@ def _load(root) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
+        agentstate.preserve_corrupt(path)
         return {"schema": SCHEMA, "next": 1, "jobs": {}}
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), dict):
+        agentstate.preserve_corrupt(path)
         return {"schema": SCHEMA, "next": 1, "jobs": {}}
-    data.setdefault("next", len(data["jobs"]) + 1)
+    highest = 0
+    for jid in data["jobs"]:
+        text = str(jid)
+        if text.startswith("job-") and text[4:].isdigit():
+            highest = max(highest, int(text[4:]))
+    try:
+        next_id = int(data.get("next") or 0)
+    except (TypeError, ValueError):
+        next_id = 0
+    data["next"] = max(next_id, highest + 1, len(data["jobs"]) + 1)
     return data
 
 
@@ -121,6 +141,10 @@ def _finalize(root: Path, jid: str, state: str, exit_code=None,
         job = data["jobs"].get(jid)
         if job is None:
             return {"ok": False, "error": f"no such job: {jid}"}
+        if job.get("state") in TERMINAL:
+            # Cancelled/lost/finished is final; a late worker racing in must
+            # not overwrite it.
+            return {"ok": True, "job": _public(job), "unchanged": True}
         job["state"] = state
         job["finished_at"] = _now()
         job["exit_code"] = exit_code
@@ -166,6 +190,8 @@ def submit(root, argv: list[str], idempotency_key: str | None = None,
                             "job": _public(job, root)}
         jid = f"job-{int(data['next']):04d}"
         data["next"] = int(data["next"]) + 1
+        out_path = jobs_dir(root) / f"{jid}.out"
+        err_path = jobs_dir(root) / f"{jid}.err"
         job = {
             "id": jid,
             "argv": argv,
@@ -177,8 +203,10 @@ def submit(root, argv: list[str], idempotency_key: str | None = None,
             "exit_code": None,
             "timeout_seconds": int(timeout_seconds) if timeout_seconds else None,
             "pid": None,
-            "stdout_path": None,
-            "stderr_path": None,
+            # Paths are recorded in the same locked write as the job so a
+            # fast child worker never sees a null stdout_path.
+            "stdout_path": str(out_path.relative_to(root)),
+            "stderr_path": str(err_path.relative_to(root)),
             "error": None,
         }
         data["jobs"][jid] = job
@@ -186,12 +214,6 @@ def submit(root, argv: list[str], idempotency_key: str | None = None,
 
     out_path = jobs_dir(root) / f"{jid}.out"
     err_path = jobs_dir(root) / f"{jid}.err"
-    with flock.locked(_index(root)):
-        data = _load(root)
-        job = data["jobs"][jid]
-        job["stdout_path"] = str(out_path.relative_to(root))
-        job["stderr_path"] = str(err_path.relative_to(root))
-        _save(root, data)
 
     if runner is not None:
         try:
@@ -291,9 +313,13 @@ def status(root, jid: str) -> dict:
         return {"ok": False, "error": f"no such job: {jid}", "code": "NOT_FOUND"}
     if job.get("state") == "running" and job.get("pid") and \
             not _pid_alive(job.get("pid")):
-        # The worker vanished without recording a result.
-        _finalize(root, jid, "lost", error="worker exited without a result")
-        job = _load(root)["jobs"].get(jid, job)
+        # The worker vanished without recording a result. Wait a short
+        # grace period after start so one transient pid-probe hiccup cannot
+        # mark a live job lost.
+        started = _epoch(job.get("started_at"))
+        if started is None or time.time() - started >= 2.0:
+            _finalize(root, jid, "lost", error="worker exited without a result")
+            job = _load(root)["jobs"].get(jid, job)
     return {"ok": True, "job": _public(job, root)}
 
 
@@ -328,8 +354,11 @@ def cancel(root, jid: str) -> dict:
     if pid:
         try:
             os.kill(int(pid), 15)
-        except OSError:
-            pass
+        except OSError as exc:
+            if _pid_alive(pid):
+                return {"ok": False,
+                        "error": f"cannot signal job pid {pid}: {exc}",
+                        "job": _public(job, root)}
     _finalize(root, jid, "cancelled", error="cancelled by request")
     return {"ok": True, "cancelled": True,
             "job": _public(_load(root)["jobs"][jid], root)}

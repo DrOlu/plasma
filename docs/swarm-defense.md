@@ -323,3 +323,109 @@ remain excluded; the live WS1/WS2 stores stayed clean.
 `plasma eval swarm` is now 17 deterministic offline scenarios, adding
 `host_agent_toolkit`, `army_wave_edge`, `slow_spray`, `xff_and_blocklist`,
 `auto_undo_lease`, `flood_priority` and `signed_indicators` to the original ten.
+
+## 1.37.0 — telemetry depth, edge automation, state machines
+
+### Telemetry depth: kernel ETW without a driver, honest ETW-TI path
+
+- **Kernel manifest providers.** `plasma tap run --providers kernel` (or
+  `kernel-process,kernel-network,kernel-registry,kernel-file`) consumes
+  Microsoft-Windows-Kernel-Process (0x50: process + image), Kernel-Network
+  (0x30: IPv4/IPv6 TCP connect/transfer), Kernel-Registry (0x5300: Set/Delete
+  value + Create/Delete key only) and Kernel-File (0x480: Create + DeletePath
+  only) from an elevated user-mode trace session. No kernel driver is
+  installed. Kernel matches normalise to `kind=process|image_load|network|
+  registry|file` PlasmaEvents (pid, ppid, image, dest_ip, dest_port,
+  registry_path, file_path) alongside the existing gap-provider alerts.
+- **New rules and matching.** 26 new rules (57 total) cover execution/image
+  loads from Temp/AppData Temp/Public/Downloads, startup-folder file create,
+  shadow-copy delete, Run/IFEO/Winlogon/service `ImagePath` writes, cloud
+  metadata `169.254.169.254` connects and port 4444. Rule fields prefixed
+  with `=` match exactly (`=dport|4444`, `=ValueName|ImagePath`). The tap
+  picks the highest-severity matching rule per event, and a storm keeps up to
+  `--max-matches` matches buffered in memory and flushed in severity order —
+  critical/high matches are never pushed out by first-arriving low matches.
+- **ETW-TI.** `etwti` maps to Microsoft-Windows-Threat-Intelligence; 10
+  match-all rules ship for a PPL-wrapped consumer (remote VM alloc/protect/
+  map, remote APC, SetThreadContext, remote VM read/write, thread suspend,
+  driver load/unload). `plasma tap etwti` reports honestly whether this host
+  and process can subscribe (provider registered, admin, protection level via
+  ProcessProtectionInformation, antimalware-PPL eligible). `--probe` opens a
+  bounded trace. A normal user-mode Plasma process is reported ineligible —
+  no fake depth.
+
+### Edge automation: push the blocklist to the edge node
+
+Configure `blocklist.targets` in `config.json`:
+
+```json
+{
+  "blocklist": {
+    "allowlist": ["10.0.0.0/8", "203.0.113.0/24"],
+    "targets": [
+      {"name": "edge-nginx", "type": "nginx",
+       "path": "/etc/nginx/conf.d/plasma-blocklist.conf",
+       "test_cmd": ["nginx", "-t"],
+       "reload_cmd": ["nginx", "-s", "reload"]},
+      {"name": "edge-haproxy", "type": "haproxy",
+       "path": "/etc/haproxy/plasma-blocklist.lst"},
+      {"name": "edge-crowdsec", "type": "crowdsec",
+       "path": "C:\\ProgramData\\Plasma\\crowdsec-decisions.csv"},
+      {"name": "host-fw", "type": "windows_firewall", "rule": "PlasmaBlocklist"},
+      {"name": "iis", "type": "iis"}
+    ]
+  }
+}
+```
+
+```powershell
+plasma edge blocklist push                 # dry-run: diff/commands per target
+plasma edge blocklist push --apply         # reconcile all configured targets
+plasma edge blocklist verify               # drift check (exit 2 on drift)
+plasma edge blocklist targets              # last state per target
+plasma edge blocklist restore --target edge-nginx --apply
+```
+
+- **nginx** writes a deterministic `deny <ip>;` include (header has entry
+  count, no timestamp), backs up the old file, writes atomically, runs
+  `nginx -t` then `nginx -s reload`; any failure restores the file (and
+  reloads the restored config when a reload had succeeded).
+- **HAProxy** writes one IP/CIDR per line for `http-request deny if { src -f
+  <file> }` and reloads (`systemctl reload haproxy` by default; override
+  `test_cmd`/`reload_cmd` or set them `null`).
+- **CrowdSec** writes decisions CSV (`duration,reason,scope,type,value`,
+  scope `ip`/`range`) and runs `cscli decisions import -i <file>` by default.
+- **Windows Firewall** reconciles `<rule>*` inbound block rules in chunks
+  (`New-NetFirewallRule` / `Set-NetFirewallAddressFilter`), removes stale
+  chunks and verifies the resulting address set with
+  `Get-NetFirewallAddressFilter`.
+- **IIS** computes the add/remove diff for `system.webServer/security/
+  ipSecurity` (IPv4 CIDR becomes `network,netmask`), runs `appcmd set config
+  ... /+[...]` / `/-[...]` with `/commit:apphost`, and verifies with
+  `appcmd list config`.
+- **Safety.** Dry-run unless `--apply`; kill switch blocks every apply;
+  backups live under `<root>/edgepush-backups/`; state in
+  `edgepush-state.json`; every apply/restore journaled in
+  `edgepush-journal.jsonl`. `restore` swaps to the previous applied state.
+- **Closed loop.** After an automatic `block_ip` (and on auto-undo and
+  renewal) `enforce` calls `auto_sync`, which pushes the blocklist when
+  targets are configured. A host with no targets skips silently.
+- **Exports.** `plasma edge blocklist export --format` now also supports
+  `haproxy`, `crowdsec`, `nftables` (table inet plasma_blocklist with
+  `blocked4`/`blocked6` sets) and `ipset` (restore script).
+
+### State machines, audit and review fixes
+
+- `plasma state machines` lists every workflow machine; `plasma state audit
+  --root` checks state on disk read-only (unknown states, malformed rows,
+  broken heartbeat chain) and exits 2 on issues.
+- **FP/FN and bug fixes** are listed in the changelog: status-aware 4776/4768
+  classification, right-to-left XFF + RFC 7239 Forwarded + IPv4-mapped
+  address normalisation, floor-aware sliding windows (`_peak_window`,
+  `swarm_scan`), multi-story chain dedupe, tolerance for null alert state and
+  mixed-offset timestamps, future-dated heartbeat rejection, canary HTTP
+  dedupe carry-over, single-use approval claims, lease renewal from now with
+  blocklist TTL refresh, IPv6/CIDR `block_ip` validation, locked blocklist
+  with fail-closed config and allowlist lifting, job/inbox/token/autoupdate
+  state fixes, `flock` token check, tolerant ISO parsing, and RE2-incompatible
+  regex detection in `detect validate`.

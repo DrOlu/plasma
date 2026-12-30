@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .anomaly import BENIGN_SERVICE_PARENTS, _is_self
+from .authstatus import is_failure as _auth_is_failure
 from .profile import _basename, _parent, _row_time, cmd_shape
 
 DEFAULT_WINDOW_MINUTES = 10
@@ -169,7 +170,8 @@ def _event_id(row: dict) -> int:
 
 
 def _is_failure(row: dict) -> bool:
-    return _event_id(row) in FAILURE_IDS
+    # 4776/4768 are emitted for both outcomes: status/description decides.
+    return _auth_is_failure(row)
 
 
 class _Window:
@@ -187,12 +189,15 @@ class _Window:
         self.peak_row = None
 
 
-def _peak_window(entries, window_seconds, value_fn):
+def _peak_window(entries, window_seconds, value_fn, min_distinct: int = 0,
+                 min_count: int = 0):
     """Best (largest distinct-value, then largest row count) sliding window.
 
     ``entries`` is a list of (stamp, row, value) sorted by stamp. Only the
     peak window is reported per actor, so one long burst yields one finding
-    instead of one per row.
+    instead of one per row. When ``min_distinct`` / ``min_count`` are given
+    only windows meeting both floors are considered, so a wide-but-shallow
+    window cannot mask a slightly narrower window that meets both floors.
     """
     counts: Counter = Counter()
     left = 0
@@ -207,6 +212,8 @@ def _peak_window(entries, window_seconds, value_fn):
                 del counts[old]
             left += 1
         candidate = (len(counts), right - left + 1)
+        if candidate[0] < min_distinct or candidate[1] < min_count:
+            continue
         if candidate > best_cmp:
             best_cmp = candidate
             best.left, best.right = left, right
@@ -350,7 +357,8 @@ def scan_rows(rows: list[dict], host: str | None = None,
     for (host_key, image), entries in churn_groups.items():
         if len(entries) < CHURN_MIN_ROWS:
             continue
-        peak = _peak_window(entries, window_s, lambda item: item[2])
+        peak = _peak_window(entries, window_s, lambda item: item[2],
+                            min_distinct=CHURN_MIN_SHAPES)
         if peak.distinct < CHURN_MIN_SHAPES:
             continue
         row = peak.peak_row or {}
@@ -376,7 +384,8 @@ def scan_rows(rows: list[dict], host: str | None = None,
     for (host_key, image), entries in fanout_groups.items():
         if len(entries) < FANOUT_MIN_DESTS:
             continue
-        peak = _peak_window(entries, window_s, lambda item: item[2])
+        peak = _peak_window(entries, window_s, lambda item: item[2],
+                            min_distinct=FANOUT_MIN_DESTS)
         if peak.distinct < FANOUT_MIN_DESTS:
             continue
         row = peak.peak_row or {}
@@ -406,7 +415,7 @@ def scan_rows(rows: list[dict], host: str | None = None,
         ports: Counter = Counter()
         dests: Counter = Counter()
         left = 0
-        best = (0, 0, 0, None, None, None)
+        best = None
         for right, (stamp, row, port_int) in enumerate(entries):
             ports[port_int] += 1
             dests[str(row.get("dest_ip") or "").strip()] += 1
@@ -420,11 +429,15 @@ def scan_rows(rows: list[dict], host: str | None = None,
                 if dests[old_dest] <= 0:
                     del dests[old_dest]
                 left += 1
-            candidate = (len(ports), len(dests), right - left + 1)
-            if candidate[:2] > best[:2]:
-                best = (candidate[0], candidate[1], candidate[2],
-                        entries[left][0], stamp, row)
-        if best[0] >= SCAN_MIN_PORTS and best[1] >= SCAN_MIN_DESTS:
+            # Test the floors inline: keeping only the lexicographic maximum
+            # let a wide-but-shallow later window overwrite an earlier
+            # window that met both thresholds.
+            if len(ports) >= SCAN_MIN_PORTS and len(dests) >= SCAN_MIN_DESTS:
+                candidate = (len(ports), len(dests), right - left + 1,
+                             entries[left][0], stamp, row)
+                if best is None or candidate[:2] > best[:2]:
+                    best = candidate
+        if best is not None:
             row = best[5] or {}
             findings.append({
                 "type": "swarm_scan",
@@ -449,7 +462,8 @@ def scan_rows(rows: list[dict], host: str | None = None,
     for (host_key, parent), entries in branch_groups.items():
         if len(entries) < BRANCH_MIN_CHILDREN:
             continue
-        peak = _peak_window(entries, short_s, lambda item: item[2])
+        peak = _peak_window(entries, short_s, lambda item: item[2],
+                            min_distinct=BRANCH_MIN_CHILDREN)
         if peak.distinct < BRANCH_MIN_CHILDREN:
             continue
         row = peak.peak_row or {}
@@ -474,7 +488,9 @@ def scan_rows(rows: list[dict], host: str | None = None,
     for (host_key, source), entries in spray_groups.items():
         if len(entries) < SPRAY_MIN_FAILURES:
             continue
-        peak = _peak_window(entries, window_s, lambda item: item[2])
+        peak = _peak_window(entries, window_s, lambda item: item[2],
+                            min_distinct=SPRAY_MIN_USERS,
+                            min_count=SPRAY_MIN_FAILURES)
         if peak.distinct < SPRAY_MIN_USERS or peak.count < SPRAY_MIN_FAILURES:
             continue
         row = peak.peak_row or {}
@@ -529,7 +545,8 @@ def scan_rows(rows: list[dict], host: str | None = None,
     for host_key, entries in recon_groups.items():
         if len(entries) < RECON_MIN_VERBS:
             continue
-        peak = _peak_window(entries, short_s, lambda item: item[2])
+        peak = _peak_window(entries, short_s, lambda item: item[2],
+                            min_distinct=RECON_MIN_VERBS)
         if peak.distinct < RECON_MIN_VERBS:
             continue
         findings.append({
@@ -552,7 +569,8 @@ def scan_rows(rows: list[dict], host: str | None = None,
     for (host_key, user), entries in lolbin_groups.items():
         if len(entries) < LOLBIN_MIN_IMAGES:
             continue
-        peak = _peak_window(entries, window_s, lambda item: item[2])
+        peak = _peak_window(entries, window_s, lambda item: item[2],
+                            min_distinct=LOLBIN_MIN_IMAGES)
         if peak.distinct < LOLBIN_MIN_IMAGES:
             continue
         findings.append({
@@ -898,6 +916,15 @@ def estate_findings(estate: dict) -> list[dict]:
             decay_sources, dict) else None
         decay_weight = _to_float((decay_info or {}).get("weight")) \
             if isinstance(decay_info, dict) else 0.0
+        # The success must not predate the failures (a failed logon burst
+        # after a clean success is not "failed ... then succeeded").
+        fail_first = None
+        if isinstance(fail_info, dict) and fail_info.get("first"):
+            fail_first = _row_time({"ts": fail_info.get("first")})
+        success_last = _row_time({"ts": info.get("last")})
+        if fail_first is not None and success_last is not None and \
+                success_last < fail_first:
+            continue
         if fail_count >= ESTATE_SPRAY_SUCCESS_MIN_FAILS or \
                 decay_weight >= ESTATE_SPRAY_SUCCESS_MIN_WEIGHT:
             found.append({

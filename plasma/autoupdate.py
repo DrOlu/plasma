@@ -166,12 +166,19 @@ def ring_ok(root, host: str, ring: str | None = None) -> bool:
 
 def _state(root, target: str, detail=None) -> None:
     try:
-        current = statemachine.load(root, statemachine.UPDATE_MACHINE)["state"]
-        if current != "idle":
-            statemachine.reset(root, statemachine.UPDATE_MACHINE, "auto update")
-        if target != "idle":
-            statemachine.transition(root, statemachine.UPDATE_MACHINE, target,
-                                    detail)
+        machine = statemachine.UPDATE_MACHINE
+        current = statemachine.load(root, machine)["state"]
+        if target == "idle":
+            if current != "idle":
+                statemachine.reset(root, machine, detail or "auto update")
+            return
+        if current == target:
+            return
+        if not machine.allows(current, target):
+            # Out-of-order or recovered state: restart the cycle from idle
+            # before recording this stage.
+            statemachine.reset(root, machine, detail or "auto update")
+        statemachine.transition(root, machine, target, detail)
     except Exception:  # noqa: BLE001, S110 - observability must not block the update
         pass
 

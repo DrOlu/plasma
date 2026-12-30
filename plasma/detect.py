@@ -24,6 +24,42 @@ from . import chain, summarize
 
 _NAME_KEYS = ("Name", "name", "title", "Title")
 _REGEX = re.compile(r"~=\s*(['\"])(.*?)\1", re.DOTALL)
+# Constructs accepted by Python's re but rejected by Go's RE2 (WHIDS is
+# Go): flag them so `detect validate` does not certify a rule the sensor
+# will drop or fail to load.
+_RE2_UNSUPPORTED = (
+    (re.compile(r"\(\?[=!]"), "lookahead"),
+    (re.compile(r"\(\?<[=!]"), "lookbehind"),
+    (re.compile(r"\(\?>"), "atomic group"),
+    (re.compile(r"\(\?\("), "conditional group"),
+)
+
+
+def _has_backreference(pattern: str) -> bool:
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char != "\\" or index + 1 >= len(pattern):
+            index += 1
+            continue
+        nxt = pattern[index + 1]
+        if nxt == "\\":
+            index += 2
+            continue
+        if nxt in "123456789":
+            return True
+        index += 2
+    return False
+
+
+def re2_incompatible(pattern: str) -> str | None:
+    """Return the first RE2-unsupported construct name, or None."""
+    for matcher, name in _RE2_UNSUPPORTED:
+        if matcher.search(pattern):
+            return name
+    if _has_backreference(pattern):
+        return "backreference"
+    return None
 
 
 class DetectError(ValueError):
@@ -128,6 +164,13 @@ def validate(rules_path) -> dict:
                 except re.error as exc:
                     errors.append({"rule": name,
                                    "error": f"bad regex {pattern!r}: {exc}"})
+                    continue
+                unsupported = re2_incompatible(pattern)
+                if unsupported:
+                    errors.append({
+                        "rule": name,
+                        "error": (f"regex uses {unsupported}, which WHIDS "
+                                  f"(Go RE2) rejects: {pattern!r}")})
         condition = rule.get("Condition")
         if condition:
             used = set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", str(condition)))

@@ -20,6 +20,35 @@ transitions that could double-execute or leave a half-finished phase.
 | **DTrace** | `unavailable → installed → enabled(pending reboot) → available` | Provisioning is idempotent; a reboot is required after enabling | Capability-based readiness; explicit `reboot_required` |
 | **Ledger** | append-only hash chain | Every decision/action is ordered and tamper-evident | Approval consumption is its own `approval_use` row |
 
+## Implicit machines formalised in 1.37.0
+
+Every state file, journal status and lease that used to be "implicit" now has
+a named `Machine` and a pure classifier in `plasma/lifecycle.py` (the
+persisted update machine stays in `plasma/statemachine.py`):
+
+| Machine | States | Classifier |
+|---|---|---|
+| **Update** (persisted `state/update.json`) | `idle → staged → verified → installing → installed → rotated`; `failed` | `autoupdate._state` now advances without resetting; `statemachine.load` tolerates non-dict files |
+| **Enforce action** (journal) | `dry-run`, `pending_approval`, `denied`, `approval_claimed`, `approved`, `applied`, `renewed`, `auto_undo`, `refused`, `failed`, `skipped` | `enforce_state` |
+| **Actuate plan / undo** | `proposed → applied → undone`; `failed` | `plan_state` |
+| **Approval** | `pending → approved → used`; `denied`, `expired`, `invalid` | `approval_state` |
+| **Blocklist entry** | `active → expired` / `removed` | `blocklist_state` |
+| **Edge follow log** | `new → streaming → rotated → reset`; `error` | `edge_follow_state` |
+| **Watch heartbeat chain** | `missing → genesis → chained`; `stale`, `tampered`, `future` | `heartbeat_state` |
+| **Inbox row** | `new → claimed → released` / `acked`; `parked` | `inbox_state` |
+| **Job** | `queued → running → succeeded` / `failed` / `cancelled` / `lost` | `job_state` |
+| **Edge push target** | `new → applied` / `in_sync` / `drifted` / `failed` / `restored` | `edge_push_state` |
+| **Indicator bundle** | `unsigned → signed → verified`; `tampered` | `indicator_bundle_state` |
+
+```powershell
+plasma state machines                 # full catalog as JSON (name/states/transitions)
+plasma state audit --root .plasma     # read-only audit of state on disk
+```
+
+`state audit` reports unknown states, malformed rows, invalid edge-follow
+offsets and a broken heartbeat digest chain as issues (exit 2) without
+mutating anything. It never rewrites a state file.
+
 ## Inspecting state
 
 ```powershell
@@ -30,6 +59,8 @@ plasma ring status
 plasma control tenants list
 plasma whids diagnose                   # service phase + watchdog
 plasma trace check
+plasma state machines
+plasma state audit --root .plasma
 ```
 
 ## Recovery

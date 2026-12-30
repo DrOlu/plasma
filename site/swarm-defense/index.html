@@ -1201,6 +1201,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#1370-telemetry-depth-edge-automation-state-machines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.0 — telemetry depth, edge automation, state machines
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.37.0 — telemetry depth, edge automation, state machines">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#telemetry-depth-kernel-etw-without-a-driver-honest-etw-ti-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telemetry depth: kernel ETW without a driver, honest ETW-TI path
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#edge-automation-push-the-blocklist-to-the-edge-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edge automation: push the blocklist to the edge node
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#state-machines-audit-and-review-fixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State machines, audit and review fixes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2274,6 +2324,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#1370-telemetry-depth-edge-automation-state-machines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.0 — telemetry depth, edge automation, state machines
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.37.0 — telemetry depth, edge automation, state machines">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#telemetry-depth-kernel-etw-without-a-driver-honest-etw-ti-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telemetry depth: kernel ETW without a driver, honest ETW-TI path
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#edge-automation-push-the-blocklist-to-the-edge-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edge automation: push the blocklist to the edge node
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#state-machines-audit-and-review-fixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State machines, audit and review fixes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2711,6 +2811,106 @@ remain excluded; the live WS1/WS2 stores stayed clean.</p>
 <p><code>plasma eval swarm</code> is now 17 deterministic offline scenarios, adding
 <code>host_agent_toolkit</code>, <code>army_wave_edge</code>, <code>slow_spray</code>, <code>xff_and_blocklist</code>,
 <code>auto_undo_lease</code>, <code>flood_priority</code> and <code>signed_indicators</code> to the original ten.</p>
+<h2 id="1370-telemetry-depth-edge-automation-state-machines">1.37.0 — telemetry depth, edge automation, state machines<a class="headerlink" href="#1370-telemetry-depth-edge-automation-state-machines" title="Permanent link">&para;</a></h2>
+<h3 id="telemetry-depth-kernel-etw-without-a-driver-honest-etw-ti-path">Telemetry depth: kernel ETW without a driver, honest ETW-TI path<a class="headerlink" href="#telemetry-depth-kernel-etw-without-a-driver-honest-etw-ti-path" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Kernel manifest providers.</strong> <code>plasma tap run --providers kernel</code> (or
+  <code>kernel-process,kernel-network,kernel-registry,kernel-file</code>) consumes
+  Microsoft-Windows-Kernel-Process (0x50: process + image), Kernel-Network
+  (0x30: IPv4/IPv6 TCP connect/transfer), Kernel-Registry (0x5300: Set/Delete
+  value + Create/Delete key only) and Kernel-File (0x480: Create + DeletePath
+  only) from an elevated user-mode trace session. No kernel driver is
+  installed. Kernel matches normalise to <code>kind=process|image_load|network|
+  registry|file</code> PlasmaEvents (pid, ppid, image, dest_ip, dest_port,
+  registry_path, file_path) alongside the existing gap-provider alerts.</li>
+<li><strong>New rules and matching.</strong> 26 new rules (57 total) cover execution/image
+  loads from Temp/AppData Temp/Public/Downloads, startup-folder file create,
+  shadow-copy delete, Run/IFEO/Winlogon/service <code>ImagePath</code> writes, cloud
+  metadata <code>169.254.169.254</code> connects and port 4444. Rule fields prefixed
+  with <code>=</code> match exactly (<code>=dport|4444</code>, <code>=ValueName|ImagePath</code>). The tap
+  picks the highest-severity matching rule per event, and a storm keeps up to
+  <code>--max-matches</code> matches buffered in memory and flushed in severity order —
+  critical/high matches are never pushed out by first-arriving low matches.</li>
+<li><strong>ETW-TI.</strong> <code>etwti</code> maps to Microsoft-Windows-Threat-Intelligence; 10
+  match-all rules ship for a PPL-wrapped consumer (remote VM alloc/protect/
+  map, remote APC, SetThreadContext, remote VM read/write, thread suspend,
+  driver load/unload). <code>plasma tap etwti</code> reports honestly whether this host
+  and process can subscribe (provider registered, admin, protection level via
+  ProcessProtectionInformation, antimalware-PPL eligible). <code>--probe</code> opens a
+  bounded trace. A normal user-mode Plasma process is reported ineligible —
+  no fake depth.</li>
+</ul>
+<h3 id="edge-automation-push-the-blocklist-to-the-edge-node">Edge automation: push the blocklist to the edge node<a class="headerlink" href="#edge-automation-push-the-blocklist-to-the-edge-node" title="Permanent link">&para;</a></h3>
+<p>Configure <code>blocklist.targets</code> in <code>config.json</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"blocklist"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"allowlist"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"10.0.0.0/8"</span><span class="p">,</span><span class="w"> </span><span class="s2">"203.0.113.0/24"</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">"targets"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"edge-nginx"</span><span class="p">,</span><span class="w"> </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"nginx"</span><span class="p">,</span>
+<span class="w">       </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/etc/nginx/conf.d/plasma-blocklist.conf"</span><span class="p">,</span>
+<span class="w">       </span><span class="nt">"test_cmd"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"nginx"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-t"</span><span class="p">],</span>
+<span class="w">       </span><span class="nt">"reload_cmd"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"nginx"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-s"</span><span class="p">,</span><span class="w"> </span><span class="s2">"reload"</span><span class="p">]},</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"edge-haproxy"</span><span class="p">,</span><span class="w"> </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"haproxy"</span><span class="p">,</span>
+<span class="w">       </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/etc/haproxy/plasma-blocklist.lst"</span><span class="p">},</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"edge-crowdsec"</span><span class="p">,</span><span class="w"> </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"crowdsec"</span><span class="p">,</span>
+<span class="w">       </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"C:\\ProgramData\\Plasma\\crowdsec-decisions.csv"</span><span class="p">},</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"host-fw"</span><span class="p">,</span><span class="w"> </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"windows_firewall"</span><span class="p">,</span><span class="w"> </span><span class="nt">"rule"</span><span class="p">:</span><span class="w"> </span><span class="s2">"PlasmaBlocklist"</span><span class="p">},</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"iis"</span><span class="p">,</span><span class="w"> </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"iis"</span><span class="p">}</span>
+<span class="w">    </span><span class="p">]</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">edge</span> <span class="n">blocklist</span> <span class="n">push</span>                 <span class="c"># dry-run: diff/commands per target</span>
+<span class="n">plasma</span> <span class="n">edge</span> <span class="n">blocklist</span> <span class="n">push</span> <span class="p">-</span><span class="n">-apply</span>         <span class="c"># reconcile all configured targets</span>
+<span class="n">plasma</span> <span class="n">edge</span> <span class="n">blocklist</span> <span class="n">verify</span>               <span class="c"># drift check (exit 2 on drift)</span>
+<span class="n">plasma</span> <span class="n">edge</span> <span class="n">blocklist</span> <span class="n">targets</span>              <span class="c"># last state per target</span>
+<span class="n">plasma</span> <span class="n">edge</span> <span class="n">blocklist</span> <span class="n">restore</span> <span class="p">-</span><span class="n">-target</span> <span class="n">edge-nginx</span> <span class="p">-</span><span class="n">-apply</span>
+</code></pre></div>
+<ul>
+<li><strong>nginx</strong> writes a deterministic <code>deny &lt;ip&gt;;</code> include (header has entry
+  count, no timestamp), backs up the old file, writes atomically, runs
+  <code>nginx -t</code> then <code>nginx -s reload</code>; any failure restores the file (and
+  reloads the restored config when a reload had succeeded).</li>
+<li><strong>HAProxy</strong> writes one IP/CIDR per line for <code>http-request deny if { src -f
+  &lt;file&gt; }</code> and reloads (<code>systemctl reload haproxy</code> by default; override
+  <code>test_cmd</code>/<code>reload_cmd</code> or set them <code>null</code>).</li>
+<li><strong>CrowdSec</strong> writes decisions CSV (<code>duration,reason,scope,type,value</code>,
+  scope <code>ip</code>/<code>range</code>) and runs <code>cscli decisions import -i &lt;file&gt;</code> by default.</li>
+<li><strong>Windows Firewall</strong> reconciles <code>&lt;rule&gt;*</code> inbound block rules in chunks
+  (<code>New-NetFirewallRule</code> / <code>Set-NetFirewallAddressFilter</code>), removes stale
+  chunks and verifies the resulting address set with
+  <code>Get-NetFirewallAddressFilter</code>.</li>
+<li><strong>IIS</strong> computes the add/remove diff for <code>system.webServer/security/
+  ipSecurity</code> (IPv4 CIDR becomes <code>network,netmask</code>), runs <code>appcmd set config
+  ... /+[...]</code> / <code>/-[...]</code> with <code>/commit:apphost</code>, and verifies with
+  <code>appcmd list config</code>.</li>
+<li><strong>Safety.</strong> Dry-run unless <code>--apply</code>; kill switch blocks every apply;
+  backups live under <code>&lt;root&gt;/edgepush-backups/</code>; state in
+  <code>edgepush-state.json</code>; every apply/restore journaled in
+  <code>edgepush-journal.jsonl</code>. <code>restore</code> swaps to the previous applied state.</li>
+<li><strong>Closed loop.</strong> After an automatic <code>block_ip</code> (and on auto-undo and
+  renewal) <code>enforce</code> calls <code>auto_sync</code>, which pushes the blocklist when
+  targets are configured. A host with no targets skips silently.</li>
+<li><strong>Exports.</strong> <code>plasma edge blocklist export --format</code> now also supports
+  <code>haproxy</code>, <code>crowdsec</code>, <code>nftables</code> (table inet plasma_blocklist with
+  <code>blocked4</code>/<code>blocked6</code> sets) and <code>ipset</code> (restore script).</li>
+</ul>
+<h3 id="state-machines-audit-and-review-fixes">State machines, audit and review fixes<a class="headerlink" href="#state-machines-audit-and-review-fixes" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>plasma state machines</code> lists every workflow machine; <code>plasma state audit
+  --root</code> checks state on disk read-only (unknown states, malformed rows,
+  broken heartbeat chain) and exits 2 on issues.</li>
+<li><strong>FP/FN and bug fixes</strong> are listed in the changelog: status-aware 4776/4768
+  classification, right-to-left XFF + RFC 7239 Forwarded + IPv4-mapped
+  address normalisation, floor-aware sliding windows (<code>_peak_window</code>,
+  <code>swarm_scan</code>), multi-story chain dedupe, tolerance for null alert state and
+  mixed-offset timestamps, future-dated heartbeat rejection, canary HTTP
+  dedupe carry-over, single-use approval claims, lease renewal from now with
+  blocklist TTL refresh, IPv6/CIDR <code>block_ip</code> validation, locked blocklist
+  with fail-closed config and allowlist lifting, job/inbox/token/autoupdate
+  state fixes, <code>flock</code> token check, tolerant ISO parsing, and RE2-incompatible
+  regex detection in <code>detect validate</code>.</li>
+</ul>
 
 
 

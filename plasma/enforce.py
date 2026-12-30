@@ -140,7 +140,14 @@ def _append_journal(root, entry: dict) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     with agentstate.lock(path.parent / ".enforce-journal.lock", stale=300):
         rows = _read_journal(root)
-        entry["id"] = max((int(r.get("id") or 0) for r in rows), default=0) + 1
+        highest = 0
+        for existing in rows:
+            value = existing.get("id")
+            if isinstance(value, int) and not isinstance(value, bool):
+                highest = max(highest, value)
+            elif isinstance(value, str) and value.isdigit():
+                highest = max(highest, int(value))
+        entry["id"] = highest + 1
         entry.setdefault("ts", _now())
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, sort_keys=True) + "\n")
@@ -411,6 +418,16 @@ def _capture(root, trigger: dict, policy: dict):
     return _append_journal(root, entry), True
 
 
+def _maybe_edge_sync(root, reason: str):
+    """Push the blocklist to configured edge targets; None when none exist."""
+    try:
+        from . import edgepush
+        result = edgepush.auto_sync(root, reason=reason)
+        return None if result.get("skipped") else result
+    except Exception as exc:  # noqa: BLE001 - edge push must never break enforce
+        return {"ok": False, "error": str(exc)[:200]}
+
+
 def run(root, findings: list[dict] | None = None, apply: bool | None = None,
         sweep=None) -> dict:
     """Propose containment for a set of findings; act only per policy.
@@ -463,6 +480,7 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
 
     results = []
     actions_taken = 0
+    blocklist_changed = False
     hour_counts = _applied_by_action_last_hour(root)
     for item in proposed:
         entry = dict(item)
@@ -547,6 +565,8 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
                                 ttl_minutes=policy["auto_undo_minutes"] or None,
                                 source="enforce")
                             entry["blocklist"] = bool(added.get("ok"))
+                            if added.get("ok"):
+                                blocklist_changed = True
         if item["action"] == "kill_process" and capture is not None:
             entry["capture"] = capture.get("status")
         results.append(_append_journal(root, entry))
@@ -567,13 +587,18 @@ def run(root, findings: list[dict] | None = None, apply: bool | None = None,
         "dry_run": sum(1 for r in results if r["status"] == "dry-run"),
         "capture": capture,
         "capture_ok": capture_ok,
+        "edge_push": (_maybe_edge_sync(root, "enforce run")
+                      if blocklist_changed else None),
         "results": results,
     }
 
 
 def _approved_ids(root) -> set:
+    # A claim (approval_claimed) is single-use even while the action runs or
+    # if it later fails, so a second concurrent approver must see it as used.
     return {r.get("approved_from") for r in _read_journal(root)
-            if r.get("status") == "approved"}
+            if r.get("status") in ("approved", "approval_claimed")
+            and r.get("approved_from") is not None}
 
 
 def _pending_exists(root, action, target, digest):
@@ -748,14 +773,48 @@ def renew(root, entry_id, minutes: int = 60) -> dict:
     if match.get("status") != "applied" or not match.get("auto"):
         return {"ok": False, "error": "entry is not an applied automatic action"}
     minutes = max(1, min(int(minutes), 24 * 60))
+    now = time.time()
+    try:
+        old_until = float(match.get("lease_until") or 0)
+    except (TypeError, ValueError):
+        old_until = 0.0
+    # Extend from max(now, current expiry): renewing an already-expired
+    # action must give a full new window, not a timestamp still in the past.
+    new_until = round(max(old_until, now) + minutes * 60, 3)
     entry = {
         "action": "renew", "renew_of": entry_id, "minutes": minutes,
         "target": match.get("target"), "ts": _now(), "status": "renewed",
         "reason": f"lease renewed by {minutes} min",
+        "lease_until": new_until, "lease_expires_at": _iso_epoch(new_until),
     }
     saved = _append_journal(root, entry)
-    return {"ok": True, "entry": saved, "renew_of": entry_id,
-            "minutes": minutes}
+    result = {"ok": True, "entry": saved, "renew_of": entry_id,
+              "minutes": minutes, "lease_until": new_until,
+              "lease_expires_at": _iso_epoch(new_until)}
+    blocklist_refreshed = False
+    if match.get("action") == "block_ip" and match.get("blocklist"):
+        try:
+            import math
+
+            from . import blocklist as blocklist_mod
+            ttl = max(1, math.ceil((new_until - now) / 60.0))
+            added = blocklist_mod.add(
+                root, match.get("target"),
+                reason=f"enforce: {match.get('type') or 'renewed lease'}",
+                score=int(match.get("score") or 0), ttl_minutes=ttl,
+                source="enforce")
+            blocklist_refreshed = bool(added.get("ok"))
+            result["blocklist_refreshed"] = blocklist_refreshed
+            if not blocklist_refreshed:
+                result["blocklist_error"] = added.get("error")
+        except (OSError, ValueError) as exc:
+            result["blocklist_refreshed"] = False
+            result["blocklist_error"] = str(exc)[:200]
+    if blocklist_refreshed:
+        synced = _maybe_edge_sync(root, "enforce renew")
+        if synced is not None:
+            result["edge_push"] = synced
+    return result
 
 
 def expire(root, apply: bool = False, undo_fn=None, now: float | None = None) -> dict:
@@ -769,13 +828,24 @@ def expire(root, apply: bool = False, undo_fn=None, now: float | None = None) ->
     root = Path(root)
     now = time.time() if now is None else float(now)
     rows = _read_journal(root)
-    renewals: Counter = Counter()
+    renewed_until: dict[str, float] = {}
+    legacy_seconds: Counter = Counter()
     for row in rows:
-        if row.get("action") == "renew" and row.get("renew_of"):
+        if row.get("action") != "renew" or not row.get("renew_of"):
+            continue
+        key = str(row["renew_of"])
+        explicit = row.get("lease_until")
+        if explicit not in (None, ""):
             try:
-                renewals[str(row["renew_of"])] += int(row.get("minutes") or 0) * 60
-            except (TypeError, ValueError):
+                renewed_until[key] = max(renewed_until.get(key, 0.0),
+                                         float(explicit))
                 continue
+            except (TypeError, ValueError):
+                pass
+        try:
+            legacy_seconds[key] += int(row.get("minutes") or 0) * 60
+        except (TypeError, ValueError):
+            continue
     done = {row.get("undoes") for row in rows
             if row.get("action") == "undo"
             and row.get("status") in ("applied", "undone")}
@@ -796,10 +866,12 @@ def expire(root, apply: bool = False, undo_fn=None, now: float | None = None) ->
         leased += 1
         if row.get("id") in done:
             continue
-        until += renewals.get(str(row["id"]), 0)
+        until = max(until, renewed_until.get(str(row["id"]), 0.0))
+        until += legacy_seconds.get(str(row["id"]), 0)
         if until <= now:
             candidates.append(row)
     results = []
+    blocklist_changed = False
     undo_call = undo_fn or actuate.undo
     for row in candidates:
         result = {"id": row["id"], "action": row.get("action"),
@@ -837,11 +909,13 @@ def expire(root, apply: bool = False, undo_fn=None, now: float | None = None) ->
         if result["undo"] == "applied" and row.get("action") == "block_ip":
             try:
                 from . import blocklist as blocklist_mod
-                blocklist_mod.remove(root, row.get("target"))
+                removed = blocklist_mod.remove(root, row.get("target"))
+                if removed.get("removed"):
+                    blocklist_changed = True
             except OSError:
                 pass
         results.append(result)
-    return {
+    out = {
         "ok": True,
         "checked_leases": leased,
         "expired": len(candidates),
@@ -849,6 +923,9 @@ def expire(root, apply: bool = False, undo_fn=None, now: float | None = None) ->
                        if item.get("undo") == "applied"),
         "results": results,
     }
+    if blocklist_changed:
+        out["edge_push"] = _maybe_edge_sync(root, "enforce auto-undo")
+    return out
 
 
 def indicator_findings(indicators: dict) -> list[dict]:

@@ -1811,6 +1811,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1370-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.0 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1361-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3118,6 +3129,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1370-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.0 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1361-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4403,6 +4425,23 @@
 
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<h2 id="1370-2026-12-30">1.37.0 — 2026-12-30<a class="headerlink" href="#1370-2026-12-30" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Telemetry depth (driverless kernel ETW + honest ETW-TI path).</strong> The ETW tap now subscribes to four kernel manifest providers from an elevated user-mode session — <code>Microsoft-Windows-Kernel-Process</code>, <code>Kernel-Network</code>, <code>Kernel-Registry</code> (write keywords only), <code>Kernel-File</code> (create/delete keywords only) — with 26 new rules (process/image from temp/public/downloads, startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/Service value writes, cloud-metadata TCP connect, port 4444) and exact <code>=field</code> matching (<code>=dport</code>, <code>=ValueName</code>). Kernel matches normalise to <code>process</code>/<code>image_load</code>/<code>network</code>/<code>registry</code>/<code>file</code> PlasmaEvents with mapped pid/ppid/image/dest_ip/dest_port/registry_path/file_path. The C++ side picks the highest-severity matching rule per event and keeps matches in a bounded severity-prioritised buffer (a storm keeps critical/high instead of first arrivals). <code>--providers</code> accepts groups <code>gap</code> and <code>kernel</code>; <code>plasma tap list</code> shows them. <code>etwti</code> alias + 10 match-all ETW-TI rules (remote VM alloc/protect/map, APC, SetThreadContext, remote read/write, suspend, driver load/unload) are shipped; <code>plasma tap etwti [--probe]</code> reports provider presence, admin, process protection level (<code>ProcessProtectionInformation</code>) and ELAM/PPL eligibility honestly — Plasma ships no kernel driver.</li>
+<li><strong>Edge automation (close the loop on the edge node).</strong> New <code>plasma/sketch</code>-independent <code>plasma/edgepush.py</code>: reconcile the active blocklist into configured <code>blocklist.targets</code> — <strong>nginx</strong> (<code>deny</code> include + <code>nginx -t</code> + reload), <strong>HAProxy</strong> (one value per line for <code>src -f</code> + reload), <strong>CrowdSec</strong> (decisions CSV + <code>cscli decisions import</code>), <strong>Windows Firewall</strong> (<code>&lt;rule&gt;*</code> inbound block rules, chunked, <code>Set-NetFirewallAddressFilter</code>, verified via <code>Get-NetFirewallAddressFilter</code>), <strong>IIS</strong> (<code>ipSecurity</code> diff via <code>appcmd</code>, CIDR→mask spelling, verified via <code>appcmd list config</code>). Dry-run by default; atomic writes, backups, test→reload with automatic rollback on failure, kill-switch gate, state (<code>edgepush-state.json</code>) and journal (<code>edgepush-journal.jsonl</code>). <code>plasma edge blocklist push|verify|restore|targets</code>; <code>enforce</code> auto-syncs configured targets after an automatic <code>block_ip</code>, auto-undo and lease renewal. New blocklist exports: <code>haproxy</code>, <code>crowdsec</code>, <code>nftables</code>, <code>ipset</code>. <code>posture</code> adds <code>blocklist_push</code> (configured/attention/none) and <code>telemetry_depth</code> (kernel rule count + ETW-TI status).</li>
+<li><strong>Code review, FP/FN fixes.</strong></li>
+<li><strong>Authentication status.</strong> 4776 and 4768 are emitted for successes and failures: <code>plasma/authstatus.py</code> classifies by status/description/severity. Successful NTLM validations no longer fire <code>swarm_spray_local</code>/<code>estate_spray_swarm</code>; failed 4768 is not counted as a spray success; <code>estate_spray_success</code> requires the success to follow the failures (ledger <code>failures.by_source</code> now carries <code>first</code>/<code>last</code>).</li>
+<li><strong>Edge attribution.</strong> <code>effective_source</code> walks X-Forwarded-For right-to-left (spoofed left-most entries ignored); RFC 7239 <code>Forwarded: for=</code> tokens (quoted/bracketed/port) are cleaned; non-IP tokens are dropped; IPv4-mapped IPv6 addresses normalise to IPv4 for trusted-proxy, CIDR and /24 matching. <code>edge_army_signature</code> requires at least one 4xx in the 3-path sequence (benign 200 health-check fleets stay quiet).</li>
+<li><strong>Window selection.</strong> <code>_peak_window</code> accepts <code>min_distinct</code>/<code>min_count</code> and <code>swarm_scan</code> tests its floors inline; a wide-but-shallow later window can no longer mask an earlier window meeting both thresholds (edge enum/login too).</li>
+<li><strong>Watch/state.</strong> Chain dedupe keeps a bounded list of signatures per chain type (concurrent stories each alert once); non-dict alert state no longer crashes a sweep; the 30-minute window sorts by parsed timestamp; future-dated heartbeats are not fresh; canary account regex accepts <code>DOMAIN\account</code>; ordered seen-trimming; swarm dedupe eviction moves refreshed keys to the end.</li>
+<li><strong>Canary tokens.</strong> HTTP hit reading carries the persisted dedupe <code>seen</code> set forward across rotation/truncation.</li>
+<li><strong>Enforce.</strong> Approval claims are single-use (<code>approval_claimed</code> counts as used); <code>renew</code> extends from <code>max(now, expiry)</code> and refreshes the blocklist entry TTL; non-numeric journal ids do not crash append; <code>block_ip</code> validation accepts IPv6 and CIDR (≥ /8) and rejects loopback/unspecified/broadcast.</li>
+<li><strong>Blocklist.</strong> Read-modify-write locked (<code>agentstate.lock</code>); allowlist accepts wide ranges (e.g. <code>/7</code>, <code>/0</code>); unreadable <code>config.json</code> fails closed; adding an address to the allowlist lifts existing blocks from list/export/<code>is_blocked</code>; IPv4-mapped matching.</li>
+<li><strong>Stateful stores.</strong> Jobs record stdout/stderr paths before Popen, <code>_finalize</code> never overwrites a terminal state, cancel checks signal failure, dead-worker loss has a grace window; inbox validates rows/<code>next_seq</code>, released/nacked rows stay claimable past the cursor, corrupt state files are preserved as <code>*.corrupt</code>; agent-token temp file chmod 0600 before replace and <code>calls_per_hour</code> clamped to the bounded call log; autoupdate records update-machine progress instead of resetting to idle; <code>statemachine.load</code> tolerates non-dict state; <code>flock</code> release checks the PID token; tolerant ISO parser handles 7-digit fractions and <code>+0000</code> across profile/fleet/estate/edge/query; <code>detect validate</code> flags RE2-incompatible constructs (lookaround, backreference, atomic/conditional groups).</li>
+<li><strong>Implicit state machines formalised.</strong> <code>lifecycle</code> adds <code>BLOCKLIST_ENTRY</code>, <code>EDGE_FOLLOW_LOG</code>, <code>HEARTBEAT_CHAIN</code>, <code>INBOX_ROW</code>, <code>JOB</code>, <code>EDGE_PUSH_TARGET</code>, <code>INDICATOR_BUNDLE</code> and extends <code>ENFORCE</code> with denied/claim/approved/renewed/auto-undo states plus pure classifiers; <code>MACHINES</code> registry incl. persisted update machine. New <code>plasma state machines</code> and read-only <code>plasma state audit --root</code> (reports unknown states/malformed files/heartbeat tamper without mutating); <code>docs/state-machines.md</code> updated.</li>
+<li><strong>CLI/help/docs/site/PDF.</strong> Help entries for every new command; <code>tap run</code> provider groups; <code>edge blocklist</code> push/verify/restore/targets + new export formats; docs/sensors, swarm-defense, cli, detection, index; website section; PDF addenda.</li>
+<li><strong>Tests.</strong> 78 new tests (<code>test_telemetry.py</code>, <code>test_edgepush.py</code>, <code>test_review_fixes.py</code>, state-machine tests); 1302 collected, 1281 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <p>The canonical history lives in
 <a href="https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md">CHANGELOG.md</a>.
 Highlights by release:</p>

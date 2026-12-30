@@ -103,25 +103,58 @@ failure is `medium` (score 0.5). Duplicates are removed by hash. The
 ## ETW tap — the on-demand microphone
 
 `plasma-tap.exe` (krabsetw) opens a trace session for a bounded window,
-matches events against 31 rules, prints JSONL matches, and exits. No
+matches events against 57 rules, prints JSONL matches, and exits. No
 service, no persistence, no standing driver of ours.
 
 ```powershell
-plasma tap list                                   # rules
+plasma tap list                                   # providers, groups, rules, ETW-TI status
 plasma tap selftest                               # compile + self-check
-plasma tap run --providers powershell,dns,wmi --for 10s --max-matches 500
+plasma tap run --providers gap --for 10s --max-matches 500
+plasma tap run --providers kernel --for 60s --events data\events.jsonl
+plasma tap etwti                                  # honest ELAM/PPL eligibility report
+plasma tap etwti --probe --for 2s                 # bounded ETW-TI probe
 ```
 
-Providers: PowerShell (4104 script blocks), WMI activity, DNS client,
-.NET runtime, Schannel, and Security-Auditing aliases. Rules are
-case-insensitive substring matches on a named field, with `event_id = 0`
-meaning "any". Notable rules include `Invoke-Mimikatz`, `MiniDumpWriteDump`,
-`amsiInitFailed`, `IEX(New-Object Net.WebClient`, `Invoke-Shellcode`,
-`__EventFilter`/`ActiveScriptEventConsumer`, ngrok and trycloudflare
-queries.
+**Gap providers** (`gap`): PowerShell (4104 script blocks), WMI activity, DNS
+client, .NET runtime, Schannel, and the Security-Auditing alias.
+
+**Kernel providers** (`kernel`, elevated user-mode, no driver): 
+`Microsoft-Windows-Kernel-Process` (process start/stop, image load/unload),
+`Kernel-Network` (per-process TCP connect/transfer), `Kernel-Registry`
+(write keywords only: Set/Delete value, Create/Delete key) and `Kernel-File`
+(create/delete-path keywords only). Keyword masks are narrowed in the tap so
+thread/read/query firehoses never reach the callback. Kernel matches
+normalise to `kind=process|image_load|network|registry|file` PlasmaEvents
+(pid, ppid, image, dest_ip, dest_port, registry_path, file_path) while gap
+matches stay `kind=alert`.
+
+**Rules.** Rules are case-insensitive substring matches on a named field
+(`event_id = 0` means "any"), `field=""` matches the event name, `field="*"`
+searches every parsed field, and a field prefixed with `=` matches the value
+exactly (`=dport|4444`, `=ValueName|ImagePath`). The tap keeps the
+highest-severity matching rule per event and buffers up to `--max-matches`
+matches in memory in priority order (a storm keeps critical/high matches
+rather than the first arrivals); only matched records are written. Notable
+rules include `Invoke-Mimikatz`, `MiniDumpWriteDump`, `amsiInitFailed`,
+`IEX(New-Object Net.WebClient`, `Invoke-Shellcode`, `-EncodedCommand`,
+`__EventFilter`/`ActiveScriptEventConsumer`, ngrok and trycloudflare queries,
+plus the kernel rules (execution/image load from temp/public/downloads,
+startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/service
+value writes, cloud-metadata connect, port 4444).
+
+**ETW-TI (Microsoft-Windows-Threat-Intelligence).** Ten match-all rules
+(remote VM alloc/protect/map, remote APC, SetThreadContext, remote VM
+read/write, thread suspend, driver load/unload) are shipped behind the
+`etwti` provider alias. Subscribing requires an ELAM-signed antimalware PPL
+consumer, which Plasma does not ship: `plasma tap etwti` reports provider
+presence, account elevation, the process protection level read through
+`NtQueryInformationProcess(ProcessProtectionInformation)` and whether the
+running process is eligible (antimalware-light/protected). `--probe` opens a
+bounded ETW-TI window and reports the sidecar's honest result. Use
+`--providers kernel` for driverless kernel-sourced telemetry now.
 
 Tap exit codes are meaningful: `3` means the session could not be started
-(no admin rights or ETW unavailable) — the tap never pretends.
+(no admin rights, ETW unavailable, or ETW-TI gated) — the tap never pretends.
 
 ## Deep persistence probe
 

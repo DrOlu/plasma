@@ -39,6 +39,7 @@ from . import (
     deep,
     drift,
     edge,
+    edgepush,
     enforce,
     envelope,
     estate,
@@ -2801,10 +2802,12 @@ def cmd_tap_list(args) -> int:
     rules_path = _locate_tap_rules()
     info = {
         "providers": tap.TAP_PROVIDER_ALIASES,
+        "provider_groups": tap.TAP_PROVIDER_GROUPS,
         "rules_file": str(rules_path) if rules_path else None,
         "rule_count": len(tap.load_rules(rules_path)) if rules_path else 0,
         "tap_exe": str(_locate_tap_exe() or "") or None,
         "default_providers": "powershell,wmi,dns",
+        "etwti": tap.etwti_status(),
         "ethos": "on-demand window, in-memory scoring, matches-only output",
     }
     print(json.dumps(info, indent=2))
@@ -2840,11 +2843,14 @@ def cmd_tap_run(args) -> int:
     except ValueError as exc:
         print(json.dumps({"error": str(exc)}, indent=2))
         return 2
-    providers = [p.strip() for p in args.providers.split(",") if p.strip()]
-    unknown = [p for p in providers if p not in tap.TAP_PROVIDER_ALIASES]
+    providers, unknown = tap.expand_providers(args.providers)
     if unknown:
         print(json.dumps({"error": f"unknown providers: {unknown}",
-                          "providers": sorted(tap.TAP_PROVIDER_ALIASES)}, indent=2))
+                          "providers": sorted(tap.TAP_PROVIDER_ALIASES),
+                          "groups": sorted(tap.TAP_PROVIDER_GROUPS)}, indent=2))
+        return 1
+    if not providers:
+        print(json.dumps({"error": "no providers selected"}, indent=2))
         return 1
     rules_path = Path(args.rules) if args.rules else _locate_tap_rules()
     if not rules_path or not rules_path.exists():
@@ -2896,11 +2902,74 @@ def cmd_tap_run(args) -> int:
     return 0
 
 
+def cmd_state_machines(args) -> int:
+    from . import stateaudit
+    catalog = stateaudit.machines()
+    _emit({"count": len(catalog), "machines": catalog})
+    return 0
+
+
+def cmd_state_audit(args) -> int:
+    from . import stateaudit
+    result = stateaudit.audit(args.root)
+    _emit(result)
+    return 0 if result.get("ok") else 2
+
+
 def cmd_tap_collect(args) -> int:
     result = tap.collect(args.matches, args.events,
                          host=args.host or _platform.node() or "localhost")
     print(json.dumps(result, indent=2))
     return 0 if "error" not in result else 1
+
+
+def cmd_tap_etwti(args) -> int:
+    """Report ETW-TI (Threat-Intelligence) eligibility; optional live probe."""
+    result = {"status": tap.etwti_status()}
+    if getattr(args, "probe", False):
+        try:
+            seconds = tap.parse_duration(args.for_)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        rules_path = Path(args.rules) if args.rules else _locate_tap_rules()
+        exe = Path(args.tap_exe) if args.tap_exe else _locate_tap_exe()
+        if not rules_path or not rules_path.exists():
+            result["probe"] = {"ok": False, "error": "tap rules file not found"}
+        elif not exe or not Path(exe).exists():
+            result["probe"] = {
+                "ok": False, "error": "plasma-tap.exe not available",
+                "hint": "compile it (tap/README.md) or use a release bundle"}
+        else:
+            import tempfile
+            out_dir = (Path(args.out_dir) if args.out_dir
+                       else Path(tempfile.mkdtemp(prefix="plasma-etwti-")))
+            out_dir.mkdir(parents=True, exist_ok=True)
+            rules_txt = out_dir / "plasma-tap-rules.txt"
+            try:
+                rules = tap.load_rules(rules_path)
+            except (ValueError, json.JSONDecodeError) as exc:
+                result["probe"] = {
+                    "ok": False, "error": f"tap rules invalid: {exc}"}
+            else:
+                tap.build_rules_txt(rules, rules_txt)
+                matches = out_dir / "matches.jsonl"
+                summary = tap.run(exe, ["etwti"], seconds, matches,
+                                  rules_txt, max_matches=args.max_matches)
+                probe = {"summary": summary, "matches_file": str(matches)}
+                if args.events and summary.get("ok"):
+                    probe["collected"] = tap.collect(
+                        matches, args.events,
+                        host=_platform.node() or "localhost")
+                result["probe"] = probe
+    print(json.dumps(result, indent=2, default=str))
+    if not getattr(args, "probe", False):
+        return 0
+    probe = result.get("probe") or {}
+    summary = probe.get("summary") if isinstance(probe, dict) else None
+    if not isinstance(summary, dict) or not summary.get("ok"):
+        return 1
+    return 0 if summary.get("rc") == 0 else 3
 
 
 def cmd_health(args) -> int:
@@ -3891,6 +3960,34 @@ def cmd_edge_blocklist_expire(args) -> int:
     return 0
 
 
+def cmd_edge_blocklist_push(args) -> int:
+    res = edgepush.push(args.root, apply=args.apply,
+                        targets=args.target or None,
+                        reason=args.reason or "manual", trigger="manual")
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_edge_blocklist_verify(args) -> int:
+    res = edgepush.verify(args.root, targets=args.target or None)
+    _emit(res)
+    if res.get("errors"):
+        return 1
+    return 0 if res.get("ok") else 2
+
+
+def cmd_edge_blocklist_restore(args) -> int:
+    res = edgepush.restore(args.root, target=args.target or None,
+                           apply=args.apply)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
+def cmd_edge_blocklist_targets(args) -> int:
+    _emit(edgepush.targets_status(args.root))
+    return 0
+
+
 def cmd_enforce_expire(args) -> int:
     _emit(enforce.expire(args.root, apply=args.apply))
     return 0
@@ -4756,11 +4853,32 @@ def build_parser() -> argparse.ArgumentParser:
     edbe = edbs.add_parser("export", help="render the list for an edge device")
     edbe.add_argument("--root", default=_bl_root)
     edbe.add_argument("--format", dest="format", default="cidr",
-                      choices=["cidr", "nginx", "iis", "json"])
+                      choices=list(blocklist.EXPORT_FORMATS))
     edbe.set_defaults(func=cmd_edge_blocklist_export)
     edbx = edbs.add_parser("expire", help="drop expired entries")
     edbx.add_argument("--root", default=_bl_root)
     edbx.set_defaults(func=cmd_edge_blocklist_expire)
+    edbp = edbs.add_parser(
+        "push", help="reconcile configured edge targets (nginx/IIS/firewall/"
+                     "HAProxy/CrowdSec); dry-run unless --apply")
+    edbp.add_argument("--root", default=_bl_root)
+    edbp.add_argument("--target", default=None,
+                      help="target name or comma list (default: all configured)")
+    edbp.add_argument("--apply", action="store_true")
+    edbp.add_argument("--reason", default="manual")
+    edbp.set_defaults(func=cmd_edge_blocklist_push)
+    edbv = edbs.add_parser("verify", help="drift check targets vs active blocklist")
+    edbv.add_argument("--root", default=_bl_root)
+    edbv.add_argument("--target", default=None)
+    edbv.set_defaults(func=cmd_edge_blocklist_verify)
+    edbrs = edbs.add_parser("restore", help="restore a target's previous applied state")
+    edbrs.add_argument("--root", default=_bl_root)
+    edbrs.add_argument("--target", default=None)
+    edbrs.add_argument("--apply", action="store_true")
+    edbrs.set_defaults(func=cmd_edge_blocklist_restore)
+    edbt = edbs.add_parser("targets", help="list configured blocklist targets + last state")
+    edbt.add_argument("--root", default=_bl_root)
+    edbt.set_defaults(func=cmd_edge_blocklist_targets)
 
     pos = sub.add_parser(
         "posture",
@@ -5028,7 +5146,7 @@ def build_parser() -> argparse.ArgumentParser:
     tpt.set_defaults(func=cmd_tap_selftest)
     tpr = tps.add_parser("run", help="run a bounded capture window (admin required)")
     tpr.add_argument("--providers", default="powershell,wmi,dns",
-                     help="comma list: powershell|wmi|dns|dotnet|schannel")
+                     help="comma list or group (gap|kernel): powershell,wmi,dns,dotnet,schannel,kernel-process,kernel-network,kernel-registry,kernel-file,etwti")
     tpr.add_argument("--for", dest="for_", default="5m", help="window: 90s | 5m | 1h")
     tpr.add_argument("--out-dir", default=None, help="where matches + rules land")
     tpr.add_argument("--events", default=None,
@@ -5042,6 +5160,18 @@ def build_parser() -> argparse.ArgumentParser:
     tpc.add_argument("--events", required=True)
     tpc.add_argument("--host", default=None)
     tpc.set_defaults(func=cmd_tap_collect)
+    tpe = tps.add_parser(
+        "etwti",
+        help="report ETW-TI (Threat-Intelligence) eligibility; optional live probe")
+    tpe.add_argument("--probe", action="store_true",
+                     help="try a bounded ETW-TI trace and report the result")
+    tpe.add_argument("--for", dest="for_", default="2s", help="probe window")
+    tpe.add_argument("--out-dir", default=None)
+    tpe.add_argument("--events", default=None)
+    tpe.add_argument("--max-matches", type=int, default=100)
+    tpe.add_argument("--tap-exe", default=None)
+    tpe.add_argument("--rules", default=None)
+    tpe.set_defaults(func=cmd_tap_etwti)
 
     fl = sub.add_parser("fleet", help="one desk, many computers — cross-host correlation (desk-side only)")
     fls = fl.add_subparsers(dest="fleet_action", required=True)
@@ -5478,6 +5608,19 @@ def build_parser() -> argparse.ArgumentParser:
     rprom.add_argument("ring")
     rprom.add_argument("--root", default=None)
     rprom.set_defaults(func=cmd_ring_promote)
+
+    stp = sub.add_parser(
+        "state",
+        help="workflow state machines: inventory + read-only state audit")
+    sts = stp.add_subparsers(dest="state_action", required=True)
+    stm = sts.add_parser(
+        "machines", help="list every explicit/implicit workflow state machine")
+    stm.set_defaults(func=cmd_state_machines)
+    sta = sts.add_parser(
+        "audit", help="read-only audit of persisted state against the machines")
+    sta.add_argument("--root",
+                     default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")
+    sta.set_defaults(func=cmd_state_audit)
 
     rb = sub.add_parser("rollback", help="restore the previous canonical binary")
     rb.add_argument("--bin", default=None)
