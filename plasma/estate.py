@@ -404,6 +404,7 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
     activity_rows: Counter = Counter()
     activity_failures: Counter = Counter()
     activity_hosts: dict[str, set] = defaultdict(set)
+    activity_bucket_keys: set[str] = set()
     host_buckets: dict[str, dict[str, int]] = {}
     bucket_minutes = ACTIVITY_BUCKET_MINUTES
     failures_by_user: dict[str, dict[str, int]] = defaultdict(dict)
@@ -458,6 +459,7 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
             except (TypeError, ValueError):
                 continue
             clean_buckets[str(bucket)] = count
+            activity_bucket_keys.add(str(bucket))
             if count > 0:
                 activity_rows[str(bucket)] += count
                 activity_hosts[str(bucket)].add(host)
@@ -544,7 +546,7 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
         },
         "activity": _merged_activity(activity_rows, activity_failures,
                                      activity_hosts, host_buckets,
-                                     bucket_minutes),
+                                     bucket_minutes, activity_bucket_keys),
         "failures": _merged_failures(failures_by_user, failures_by_source),
         "edge": _merged_edge(edge_requests, edge_errors, edge_sources),
     }
@@ -554,12 +556,14 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
 def _merged_activity(rows: Counter, failures: Counter,
                      hosts_by_bucket: dict[str, set],
                      host_buckets: dict[str, dict[str, int]],
-                     bucket_minutes: int) -> dict:
+                     bucket_minutes: int,
+                     bucket_keys: set[str] | None = None) -> dict:
     from .swarm import host_burst_buckets
 
-    keys = sorted(rows, key=lambda key: int(key) if str(key).isdigit() else 0)
+    all_keys = set(rows) | set(bucket_keys or ())
+    keys = sorted(all_keys,
+                  key=lambda key: int(key) if str(key).isdigit() else 0)
     keys = keys[-MAX_ACTIVITY_BUCKETS:]
-    known = set(keys)
     top: dict[str, list] = {}
     host_counts: dict[str, int] = {}
     for bucket in keys:
@@ -580,8 +584,7 @@ def _merged_activity(rows: Counter, failures: Counter,
             bursts[host] = found
     return {
         "bucket_minutes": bucket_minutes,
-        "rows": {bucket: int(rows.get(bucket, 0)) for bucket in keys
-                 if bucket in known},
+        "rows": {bucket: int(rows.get(bucket, 0)) for bucket in keys},
         "identity_failures": {bucket: int(failures.get(bucket, 0))
                               for bucket in keys},
         "hosts": host_counts,

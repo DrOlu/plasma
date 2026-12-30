@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.35.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.35.1</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.35.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.35.1</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1180 tests</span>
+<span class="raft-badge">1183 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -179,6 +179,12 @@ Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
 
+## What's new in 1.35.1
+
+- **Service-host false positives removed (found on the live estate).** `svchost.exe` (one image, many `-k`/`-s` service instances) no longer trips `swarm_churn`; `services.exe`, `svchost.exe`, `explorer.exe` and the other Windows service/COM hosts no longer trip `swarm_branching` (`cmd.exe`/`powershell.exe` still do). Real stores on WS1 and WS2 now scan clean.
+- **Single-bucket estate bursts detected.** The estate merge now keeps the zero activity buckets from every host ledger, so a burst that lands in the only active 5-minute bucket (`estate_swarm_burst`) is reported instead of being dropped by a one-key median.
+- **`eval swarm` burst scenario stabilised** against 5-minute bucket alignment (guaranteed ≥ 180 rows in the larger bucket). 1183 tests.
+
 ## What's new in 1.35.0
 
 - **Swarm defence.** New deterministic detectors for agentic attack tools (ARTEX, Strix and similar swarms), all lake-less:
@@ -197,7 +203,7 @@ model and schemas.
 - **`job submit --wait` works.** The `wait` flag no longer shadows the wait helper (previously `TypeError: 'bool' object is not callable`).
 - **Windows job liveness probe no longer kills the job.** `os.kill(pid, 0)` on Windows calls `TerminateProcess`, so `job status`/`job wait` could terminate a running job; the probe now uses `OpenProcess` + `GetExitCodeProcess`.
 - **Fast-job race fixed.** The parent no longer overwrites a terminal state with `running` if the worker finished before the pid was recorded.
-- **`job wait` timeout envelope** is returned cleanly instead of a nested error object. 1180 tests.
+- **`job wait` timeout envelope** is returned cleanly instead of a nested error object. 1183 tests.
 
 ## What's new in 1.34.0
 

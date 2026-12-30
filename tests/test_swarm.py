@@ -105,6 +105,28 @@ def test_swarm_churn_ignores_plasma_self_and_suppressed():
     assert swarm.scan_rows(rows) == []
 
 
+def test_swarm_churn_ignores_service_hosts():
+    # svchost.exe varies its -k/-s command line per service instance.
+    rows = [_proc(300 - index * 10, process="svchost.exe", parent="services.exe",
+                  cmdline=f"svchost.exe -k netsvcs -p -s Service{index}")
+            for index in range(14)]
+    assert swarm.scan_rows(rows) == []
+
+
+def test_swarm_branching_ignores_system_service_parents():
+    children = [f"svc{index}.exe" for index in range(14)]
+    for parent in ("services.exe", "svchost.exe", "explorer.exe"):
+        rows = [_proc(200 - index * 5, process=child, parent=parent,
+                      cmdline=child, pid=500 + index)
+                for index, child in enumerate(children)]
+        assert swarm.scan_rows(rows) == [], parent
+    # cmd.exe/powershell.exe still count as orchestration parents.
+    rows = [_proc(200 - index * 5, process=child, parent="cmd.exe",
+                  cmdline=child, pid=500 + index)
+            for index, child in enumerate(children)]
+    assert [f["type"] for f in swarm.scan_rows(rows)] == ["swarm_branching"]
+
+
 def test_swarm_fanout_detected():
     rows = [_proc(300 - index * 5, process="python.exe", pid=400,
                   cmdline="python.exe probe.py", dest_ip=f"10.0.0.{index + 1}",
@@ -388,6 +410,29 @@ def test_estate_merge_old_ledger_without_swarm_blocks_still_merges():
     assert merged["failures"]["by_source"] == {}
     assert merged["edge"]["sources"] == {}
     assert estate.findings(merged)["ok"] is True
+
+
+def test_estate_merge_keeps_zero_buckets_so_single_bucket_burst_is_seen():
+    keys = _bucket_keys(12)
+    ledgers = []
+    for host, burst in (("H2", 160), ("H3", 100)):
+        body = {
+            "schema": estate.SCHEMA, "kind": "host-edge-ledger", "host": host,
+            "role": "member", "generated_at": _ts(0),
+            "window": {"minutes": 60}, "n": burst, "users": {},
+            "processes": {}, "hashes": {}, "truncated": {}, "coverage": {},
+            "activity": {"bucket_minutes": 5,
+                         "rows": {key: (burst if key == keys[-1] else 0)
+                                  for key in keys},
+                         "identity_failures": {key: 0 for key in keys}},
+        }
+        ledgers.append(estate.sign_ledger(body))
+    merged = estate.merge(ledgers)
+    assert len(merged["activity"]["rows"]) == 12
+    assert merged["activity"]["rows"][keys[0]] == 0
+    assert merged["activity"]["rows"][keys[-1]] == 260
+    found = {f["type"] for f in swarm.estate_findings(merged)}
+    assert "estate_swarm_burst" in found and "estate_swarm_breadth" in found
 
 
 def test_estate_findings_report_includes_indicators():

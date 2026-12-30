@@ -139,7 +139,9 @@ def _scenario_estate_burst_and_spray():
             base.update(fields)
             return base
 
-        ws1_rows = [row(60 + i, process="cmd.exe") for i in range(120)]
+        # 240 + 120 rows inside a 40-second span: whatever 5-minute bucket
+        # boundary falls in that span, the larger side holds >= 180 rows.
+        ws1_rows = [row(60 + (i % 40), process="cmd.exe") for i in range(240)]
         ws1_rows += [row(60 + i, kind="auth", event_id=4625,
                          user=f"CORP\\spray{i % 6}", process=None,
                          dest_ip="203.0.113.50", description="logon fail")
@@ -147,7 +149,7 @@ def _scenario_estate_burst_and_spray():
         ws1_rows += [row(60, kind="auth", event_id=4625, user="CORP\\alice",
                          process=None, dest_ip="203.0.113.50")]
         ws1_rows += [row(2400 + i * 300, process="cmd.exe") for i in range(6)]
-        ws2_rows = [row(60 + i, process="cmd.exe") for i in range(60)]
+        ws2_rows = [row(60 + (i % 40), process="cmd.exe") for i in range(120)]
         ws2_rows += [row(60, kind="auth", event_id=4625,
                          user="CORP\\spray0", process=None,
                          dest_ip="203.0.113.50")]

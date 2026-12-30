@@ -1811,6 +1811,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1351-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.35.1 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1350-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3085,6 +3096,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1351-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.35.1 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1350-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4340,6 +4362,13 @@
 <p>The canonical history lives in
 <a href="https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md">CHANGELOG.md</a>.
 Highlights by release:</p>
+<h2 id="1351-2026-12-30">1.35.1 — 2026-12-30<a class="headerlink" href="#1351-2026-12-30" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Live-estate calibration (found validating 1.35.0 on WS1/WS2).</strong> <code>swarm_churn</code> excludes Windows service/COM containers (<code>svchost.exe</code>, <code>dllhost.exe</code>, <code>wmiprvse.exe</code>) and <code>swarm_branching</code> excludes service/explorer parents (<code>BENIGN_SERVICE_PARENTS</code> + <code>explorer.exe</code>, <code>taskhostw.exe</code>, <code>lsass.exe</code>, <code>csrss.exe</code>, <code>smss.exe</code>, <code>wininit.exe</code>, <code>winlogon.exe</code>, <code>runtimebroker.exe</code>) — a freshly booted host scanned clean instead of flagging svchost/service-host activity.</li>
+<li><strong>Estate burst bug.</strong> <code>estate.merge</code> dropped zero activity buckets (it only accumulated positive counts), so an estate whose hosts were active in just one 5-minute bucket had a one-key median and never reported <code>estate_swarm_burst</code>; the merge now retains every bucket key from the host ledgers.</li>
+<li><strong>eval swarm.</strong> The estate burst scenario now uses 240 + 120 rows inside a 40-second span so the larger side of any bucket boundary holds ≥ 180 rows (no flake at 5-minute boundaries).</li>
+<li><strong>Tests.</strong> 3 new tests (service-host churn/branching exclusions, zero-bucket merge burst); 1183 collected; full suite, ruff and bandit (0 medium/high) pass.</li>
+</ul>
 <h2 id="1350-2026-12-30">1.35.0 — 2026-12-30<a class="headerlink" href="#1350-2026-12-30" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Swarm defence (lake-less).</strong> Host swarm detectors (<code>plasma swarm scan</code>: churn, fanout, scan, branching, local spray; wired into <code>watch</code> with peak-window dedupe); estate swarm intelligence in the ledger build/merge (<code>activity</code> 5-min histogram, <code>failures</code> by account/source, <code>edge</code> error sources; findings <code>estate_swarm_burst</code>, <code>estate_swarm_breadth</code>, <code>estate_spray_swarm</code>, <code>estate_spray_slow</code>, <code>estate_edge_fanout</code>); edge access-log ingest and probing detectors (<code>plasma edge ingest|scan</code>: enum, login, exploit, distributed); credential canary tokens (<code>--kind credential</code>); narrow <code>enforcement.auto_approve_findings</code> containment rules with <code>block_ip</code>/<code>kill_process</code> proposals for edge/estate/swarm findings; estate <code>indicators.json</code> propagation + <code>plasma swarm indicators</code>; read-only <code>plasma posture</code> readiness across detect/deceive/contain/treat; <code>plasma eval swarm</code> purple-team scenarios; <code>examples/plugins/linux-auth-sensor</code>.</li>

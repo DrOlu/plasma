@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.35.1 — 2026-12-30
+
+- **Live-estate calibration (found validating 1.35.0 on WS1/WS2).** `swarm_churn` excludes Windows service/COM containers (`svchost.exe`, `dllhost.exe`, `wmiprvse.exe`) and `swarm_branching` excludes service/explorer parents (`BENIGN_SERVICE_PARENTS` + `explorer.exe`, `taskhostw.exe`, `lsass.exe`, `csrss.exe`, `smss.exe`, `wininit.exe`, `winlogon.exe`, `runtimebroker.exe`) — a freshly booted host scanned clean instead of flagging svchost/service-host activity.
+- **Estate burst bug.** `estate.merge` dropped zero activity buckets (it only accumulated positive counts), so an estate whose hosts were active in just one 5-minute bucket had a one-key median and never reported `estate_swarm_burst`; the merge now retains every bucket key from the host ledgers.
+- **eval swarm.** The estate burst scenario now uses 240 + 120 rows inside a 40-second span so the larger side of any bucket boundary holds ≥ 180 rows (no flake at 5-minute boundaries).
+- **Tests.** 3 new tests (service-host churn/branching exclusions, zero-bucket merge burst); 1183 collected; full suite, ruff and bandit (0 medium/high) pass.
+
 ## 1.35.0 — 2026-12-30
 
 - **Swarm defence (lake-less).** Host swarm detectors (`plasma swarm scan`: churn, fanout, scan, branching, local spray; wired into `watch` with peak-window dedupe); estate swarm intelligence in the ledger build/merge (`activity` 5-min histogram, `failures` by account/source, `edge` error sources; findings `estate_swarm_burst`, `estate_swarm_breadth`, `estate_spray_swarm`, `estate_spray_slow`, `estate_edge_fanout`); edge access-log ingest and probing detectors (`plasma edge ingest|scan`: enum, login, exploit, distributed); credential canary tokens (`--kind credential`); narrow `enforcement.auto_approve_findings` containment rules with `block_ip`/`kill_process` proposals for edge/estate/swarm findings; estate `indicators.json` propagation + `plasma swarm indicators`; read-only `plasma posture` readiness across detect/deceive/contain/treat; `plasma eval swarm` purple-team scenarios; `examples/plugins/linux-auth-sensor`.

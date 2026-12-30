@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
-from .anomaly import _is_self
+from .anomaly import BENIGN_SERVICE_PARENTS, _is_self
 from .profile import _basename, _parent, _row_time, cmd_shape
 
 DEFAULT_WINDOW_MINUTES = 10
@@ -40,6 +40,16 @@ SCAN_MIN_DESTS = 4
 BRANCH_MIN_CHILDREN = 12
 SPRAY_MIN_USERS = 6
 SPRAY_MIN_FAILURES = 8
+
+# Windows service/COM containers legitimately vary their command shapes
+# (one svchost.exe carries many -k/-s service instances) and spawn many
+# different children (services.exe, svchost.exe at boot). Exclude them from
+# churn/branching; they are not single-purpose tools.
+CHURN_EXCLUDED_IMAGES = frozenset({"svchost.exe", "dllhost.exe", "wmiprvse.exe"})
+BRANCH_EXCLUDED_PARENTS = frozenset(BENIGN_SERVICE_PARENTS) | frozenset({
+    "explorer.exe", "taskhostw.exe", "lsass.exe", "csrss.exe", "smss.exe",
+    "wininit.exe", "winlogon.exe", "runtimebroker.exe",
+})
 
 # Identity rows that count as a failure across SMB/Kerberos/NTLM.
 FAILURE_IDS = frozenset({4625, 4771, 4776})
@@ -199,7 +209,7 @@ def scan_rows(rows: list[dict], host: str | None = None,
         host_key = _host_of(row, host or "")
         if image and not _is_self(image) and not _is_self(parent):
             shape = cmd_shape(row.get("cmdline"), image)
-            if shape:
+            if shape and image not in CHURN_EXCLUDED_IMAGES:
                 churn_groups[(host_key, image)].append((stamp, row, shape))
             dest = str(row.get("dest_ip") or "").strip()
             if dest:
@@ -211,8 +221,9 @@ def scan_rows(rows: list[dict], host: str | None = None,
                 port_int = 0
             if dest and 1 <= port_int <= 65535:
                 scan_groups[(host_key, image)].append((stamp, row, port_int))
-            if parent and parent != image and row.get("kind") in (
-                    "process", "alert", None, ""):
+            if parent and parent != image and \
+                    parent not in BRANCH_EXCLUDED_PARENTS and \
+                    row.get("kind") in ("process", "alert", None, ""):
                 branch_groups[(host_key, parent)].append((stamp, row, image))
         if _is_failure(row):
             account = _account(row.get("user"))
