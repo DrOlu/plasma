@@ -341,14 +341,17 @@ remain excluded; the live WS1/WS2 stores stayed clean.
   normalise to `kind=process|image_load|network|registry|file` PlasmaEvents
   (pid, ppid, image, dest_ip, dest_port, registry_path, file_path) alongside
   the existing gap-provider alerts.
-- **New rules and matching.** 28 new rules (59 total) cover execution/image
-  loads from Temp/AppData Temp/Public/Downloads, startup-folder file create,
-  shadow-copy delete, Run/IFEO/Winlogon/service key create/delete,
-  `ImagePath` value writes, cloud metadata `169.254.169.254` connects and
-  port 4444. Live calibration: Server 2022 `Kernel-Registry` event 5 carries
-  `ValueName` but an empty `KeyName`, so key-path rules use `CreateKey`
-  (`RelativeName`, 0x1000) and `DeleteKey` (`KeyName`, 0x4000) instead. Rule fields prefixed
-  with `=` match exactly (`=dport|4444`, `=ValueName|ImagePath`). The tap
+- **New rules and matching.** 25 new rules (56 total) cover process starts
+  from Temp/AppData Temp/Public, image loads from Public/Downloads,
+  startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon key
+  creation, `ImagePath` value writes, cloud metadata `169.254.169.254`
+  connects and port 4444. Live calibration (Server 2022): `Kernel-Registry`
+  event 5 carries `ValueName` but an empty `KeyName` (and event 3 DeleteKey
+  has no `KeyName`), so key-path rules use `CreateKey` (`RelativeName`,
+  0x1000) and the service rule uses `=ValueName|ImagePath`. A generic
+  temp image-load rule was removed after it flagged Plasma's own PyInstaller
+  runtime DLLs (`%TEMP%\_MEI...`). Rule fields prefixed with `=` match
+  exactly (`=dport|4444`, `=ValueName|ImagePath`). The tap
   picks the highest-severity matching rule per event, and a storm keeps up to
   `--max-matches` matches buffered in memory and flushed in severity order —
   critical/high matches are never pushed out by first-arriving low matches.

@@ -37,7 +37,7 @@ compile every expression **and** assert positive/negative behavior.
 
 ## Tap rules (live windows)
 
-59 rules for PowerShell script blocks, WMI persistence, DNS tunnels, .NET
+56 rules for PowerShell script blocks, WMI persistence, DNS tunnels, .NET
 assembly loads, kernel process/image/network/registry/file events and the
 gated ETW-TI injection primitives. They only exist while `plasma tap run` is
 alive. Rules are rendered into the 7-field pipe format the C++ tap consumes,

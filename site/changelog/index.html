@@ -1811,6 +1811,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1372-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.2 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1371-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3140,6 +3151,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1372-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.2 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1371-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4447,6 +4469,14 @@
 
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<h2 id="1372-2026-12-30">1.37.2 — 2026-12-30<a class="headerlink" href="#1372-2026-12-30" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Live calibration II (found validating 1.37.1 on WS1).</strong></li>
+<li><strong>Removed <code>kp-image-load-temp</code>.</strong> A 16-second kernel window on WS1 produced 53 <code>kp-image-load-temp</code> matches for Plasma's own PyInstaller runtime DLLs extracted under <code>%TEMP%\_MEI...</code> (and any PyInstaller/installer app does the same). The rule is removed; process-start-from-temp/public/AppData-temp and image-load-from-public/downloads remain (56 tap rules total).</li>
+<li><strong>Removed <code>kr-service-create</code> and <code>kr-run-key-delete</code>.</strong> Live debug showed <code>Kernel-Registry</code> CreateKey <code>RelativeName</code> for HKLM services is <code>\REGISTRY\MACHINE\SYSTEM\ControlSet001\Services\...</code> (no <code>CurrentControlSet</code> literal; matching <code>\Services\</code> alone also matches noisy <code>Tcpip\Parameters</code> subkey creation) and <code>DeleteKey</code> (event 3) has no <code>KeyName</code> on Server 2022. The live-verified rules are <code>kr-run-key-create</code> (<code>CreateKey</code> <code>RelativeName</code>), <code>kr-ifeo-create</code>, <code>kr-winlogon-create</code>, and <code>kr-service-imagepath</code> (<code>SetValueKey</code> <code>=ValueName|ImagePath</code>).</li>
+<li><strong>Live-verified on 1.37.1/1.37.2:</strong> kernel ETW window (<code>--providers kernel</code>) enabled 3/3 providers (0 failures) with <code>provider_events</code> <code>{Kernel-Process:1738, Kernel-File:37490, Kernel-Registry:2924}</code>; matches and normalised events observed for <code>kr-run-key-create</code>, <code>kr-service-imagepath</code>, <code>kf-create-public</code>, and <code>kp-process-from-temp</code> (ProcessStart event 1 with <code>ImageName</code> device path under Temp). <code>tap etwti --probe</code> exits 3 (ELAM/PPL gated); <code>plasma tap etwti</code> shows provider present, admin true, protection none, eligible false. WS2 upgraded to 1.37.1/1.37.2; edge automation pushed/verified/restored a real Windows Firewall rule and nginx target on WS1.</li>
+<li><strong>Tests.</strong> 1303 collected, 1282 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <h2 id="1371-2026-12-30">1.37.1 — 2026-12-30<a class="headerlink" href="#1371-2026-12-30" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Live-estate calibration (validating 1.37.0 on WS1 / WS2).</strong></li>

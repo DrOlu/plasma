@@ -356,16 +356,6 @@
       "fidelity": "medium"
     },
     {
-      "name": "kp-image-load-temp",
-      "provider": "kernel-process",
-      "event_id": 5,
-      "field": "ImageName",
-      "substr": "\\Temp\\",
-      "severity": "medium",
-      "technique": "T1574.002",
-      "fidelity": "medium"
-    },
-    {
       "name": "kp-image-load-public",
       "provider": "kernel-process",
       "event_id": 5,
@@ -566,16 +556,6 @@
       "fidelity": "high"
     },
     {
-      "name": "kr-run-key-delete",
-      "provider": "kernel-registry",
-      "event_id": 3,
-      "field": "KeyName",
-      "substr": "\\CurrentVersion\\Run",
-      "severity": "medium",
-      "technique": "T1112",
-      "fidelity": "medium"
-    },
-    {
       "name": "kr-ifeo-create",
       "provider": "kernel-registry",
       "event_id": 1,
@@ -594,16 +574,6 @@
       "severity": "high",
       "technique": "T1547.004",
       "fidelity": "high"
-    },
-    {
-      "name": "kr-service-create",
-      "provider": "kernel-registry",
-      "event_id": 1,
-      "field": "RelativeName",
-      "substr": "\\CurrentControlSet\\Services\\",
-      "severity": "medium",
-      "technique": "T1543.003",
-      "fidelity": "medium"
     }
   ]
 }

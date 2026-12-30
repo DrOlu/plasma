@@ -525,6 +525,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1372" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.37.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1371" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2799,6 +2810,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1372" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.37.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1371" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3622,14 +3644,14 @@
 
 
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.37.1</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.37.2</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.1</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.2</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
@@ -3693,9 +3715,9 @@ validation, operations and troubleshooting.</p>
 <h2 id="pdf-guides">PDF guides<a class="headerlink" href="#pdf-guides" title="Permanent link">&para;</a></h2>
 <p>The same material as printable, offline documents:</p>
 <ul>
-<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 38 pages)</a> — architecture,
+<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 39 pages)</a> — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.</li>
-<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 30 pages)</a> —
+<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 31 pages)</a> —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.</li>
 </ul>
@@ -3868,6 +3890,14 @@ write <code>events.jsonl</code> directly and never get a shell.</p>
 Outbound adapters push bounded batches: <code>plasma export webhook|syslog</code>.
 See <a href="plugin-api/">Plugins</a> for the manifest, protocol, lifecycle, security
 model and schemas.</p>
+<h2 id="whats-new-in-1372">What's new in 1.37.2<a class="headerlink" href="#whats-new-in-1372" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Live calibration II (validating 1.37.1 on WS1).</strong></li>
+<li><strong>Removed <code>kp-image-load-temp</code>.</strong> A 16-second kernel window produced 53 false matches for Plasma's own PyInstaller DLLs extracted under <code>%TEMP%\_MEI...</code> (as any PyInstaller/installer app would). Process-start-from-temp/public/AppData-temp and image-load-from-public/downloads remain; 56 tap rules total.</li>
+<li><strong>Removed <code>kr-service-create</code> and <code>kr-run-key-delete</code>.</strong> <code>Kernel-Registry</code> CreateKey <code>RelativeName</code> for HKLM services is <code>\REGISTRY\MACHINE\SYSTEM\ControlSet001\Services\...</code> (not <code>CurrentControlSet</code>; matching <code>\Services\</code> alone is noisy) and <code>DeleteKey</code> (event 3) has no <code>KeyName</code> on Server 2022. Live-verified registry rules: <code>kr-run-key-create</code> (<code>CreateKey</code> <code>RelativeName</code>), <code>kr-ifeo-create</code>, <code>kr-winlogon-create</code>, <code>kr-service-imagepath</code> (<code>SetValueKey</code> <code>=ValueName|ImagePath</code>).</li>
+<li><strong>Live-verified on WS1/WS2 (1.37.1/1.37.2):</strong> kernel ETW window <code>--providers kernel</code> enabled 3/3 providers (0 failures), <code>provider_events</code> <code>{Kernel-Process:1738, Kernel-File:37490, Kernel-Registry:2924}</code>; matches and normalised events for <code>kr-run-key-create</code>, <code>kr-service-imagepath</code>, <code>kf-create-public</code>, and <code>kp-process-from-temp</code> (ProcessStart event 1 under Temp). <code>tap etwti --probe</code> exits 3; <code>plasma tap etwti</code> reports provider present, admin, protection <code>none</code>, eligible false. Edge automation pushed/verified/restored a real Windows Firewall rule and nginx target file. WS2 upgraded; <code>capabilities</code> 231 commands / 26 tools, <code>eval swarm</code> green, <code>state machines</code> 23, <code>state audit</code> clean.</li>
+<li><strong>Tests.</strong> 1303 collected, 1282 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <h2 id="whats-new-in-1371">What's new in 1.37.1<a class="headerlink" href="#whats-new-in-1371" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Live-estate calibration (validating 1.37.0 on WS1 / WS2).</strong></li>

@@ -2281,7 +2281,7 @@ failure is <code>medium</code> (score 0.5). Duplicates are removed by hash. The
 <code>PlasmaIdentityPull</code> task runs the same bounded pull every 15 minutes.</p>
 <h2 id="etw-tap-the-on-demand-microphone">ETW tap — the on-demand microphone<a class="headerlink" href="#etw-tap-the-on-demand-microphone" title="Permanent link">&para;</a></h2>
 <p><code>plasma-tap.exe</code> (krabsetw) opens a trace session for a bounded window,
-matches events against 59 rules, prints JSONL matches, and exits. No
+matches events against 56 rules, prints JSONL matches, and exits. No
 service, no persistence, no standing driver of ours.</p>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">tap</span> <span class="n">list</span>                                   <span class="c"># providers, groups, rules, ETW-TI status</span>
 <span class="n">plasma</span> <span class="n">tap</span> <span class="n">selftest</span>                               <span class="c"># compile + self-check</span>
@@ -2304,10 +2304,14 @@ the default <code>kernel</code> group; the summary's per-provider <code>provider
 counts show any enabled provider that stayed silent. Kernel matches normalise
 to <code>kind=process|image_load|network|registry|file</code> PlasmaEvents (pid, ppid,
 image, dest_ip, dest_port, registry_path, file_path) while gap matches stay
-<code>kind=alert</code>. Calibration note (Server 2022): <code>Kernel-Registry</code> event 5
-carries <code>ValueName</code> but an empty <code>KeyName</code>, so rules use <code>CreateKey</code>
-(<code>RelativeName</code>) / <code>DeleteKey</code> (<code>KeyName</code>) for key paths and <code>=ValueName</code>
-for value writes.</p>
+<code>kind=alert</code>. Calibration notes (Server 2022, verified live): <code>Kernel-Registry</code>
+event 5 carries <code>ValueName</code> but an empty <code>KeyName</code>, and event 3 (<code>DeleteKey</code>)
+also lacks <code>KeyName</code>; rules therefore use <code>CreateKey</code> (<code>RelativeName</code>) for
+Run/IFEO/Winlogon keys and <code>=ValueName|ImagePath</code> for service value writes.
+<code>Kernel-Process</code> image loads from Temp are deliberately not alerted for
+every DLL (PyInstaller/installer extraction under <code>%TEMP%</code> would flood);
+process starts from Temp/AppData Temp/Public and image loads from
+Public/Downloads are alerted.</p>
 <p><strong>Rules.</strong> Rules are case-insensitive substring matches on a named field
 (<code>event_id = 0</code> means "any"), <code>field=""</code> matches the event name, <code>field="*"</code>
 searches every parsed field, and a field prefixed with <code>=</code> matches the value
@@ -2318,10 +2322,10 @@ rather than the first arrivals); only matched records are written. Notable
 rules include <code>Invoke-Mimikatz</code>, <code>MiniDumpWriteDump</code>, <code>amsiInitFailed</code>,
 <code>IEX(New-Object Net.WebClient</code>, <code>Invoke-Shellcode</code>, <code>-EncodedCommand</code>,
 <code>__EventFilter</code>/<code>ActiveScriptEventConsumer</code>, ngrok and trycloudflare queries,
-plus the kernel rules (execution/image load from temp/public/downloads,
-startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/service
-key create/delete, <code>ImagePath</code> value writes, cloud-metadata connect, port
-4444).</p>
+plus the kernel rules (process start from temp/public/downloads, image load
+from public/downloads, startup-folder file create, shadow-copy delete,
+Run/IFEO/Winlogon key creation, <code>ImagePath</code> value writes, cloud-metadata
+connect, port 4444).</p>
 <p><strong>ETW-TI (Microsoft-Windows-Threat-Intelligence).</strong> Ten match-all rules
 (remote VM alloc/protect/map, remote APC, SetThreadContext, remote VM
 read/write, thread suspend, driver load/unload) are shipped behind the

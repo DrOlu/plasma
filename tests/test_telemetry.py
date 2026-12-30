@@ -57,15 +57,20 @@ def test_expand_providers_groups_and_dedupe():
 def test_rules_cover_kernel_and_etwti_with_exact_field():
     rules = tap.load_rules(RULES)
     by_name = {r["name"]: r for r in rules}
-    for name in ("kp-process-from-temp", "kp-image-load-temp",
-                 "kf-create-startup", "kr-run-key-create", "kr-service-create",
-                 "kn-connect-metadata",
+    for name in ("kp-process-from-temp", "kp-image-load-public",
+                 "kf-create-startup", "kr-run-key-create", "kr-ifeo-create",
+                 "kr-service-imagepath", "kn-connect-metadata",
                  "etwti-allocvm-remote", "etwti-queueuserapc-remote",
                  "etwti-driver-load"):
         assert name in by_name, name
+    # Live calibration (1.37.1/1.37.2): noisy / dormant rules are not shipped.
+    for name in ("kp-image-load-temp", "kr-service-create",
+                 "kr-run-key-delete", "kr-run-key", "kr-ifeo", "kr-winlogon"):
+        assert name not in by_name, name
     assert by_name["kr-service-imagepath"]["field"] == "=ValueName"
     assert by_name["kr-run-key-create"]["field"] == "RelativeName"
-    assert by_name["kr-run-key-delete"]["event_id"] == 3
+    assert by_name["kr-service-imagepath"]["event_id"] == 5
+    assert "kernel-network" not in tap.TAP_PROVIDER_GROUPS["kernel"]
     assert by_name["kn-connect-port-4444"]["field"] == "=dport"
     assert by_name["etwti-allocvm-remote"]["provider"] == "etwti"
     assert by_name["etwti-allocvm-remote"]["substr"] == ""

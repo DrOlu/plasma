@@ -2827,14 +2827,17 @@ remain excluded; the live WS1/WS2 stores stayed clean.</p>
   normalise to <code>kind=process|image_load|network|registry|file</code> PlasmaEvents
   (pid, ppid, image, dest_ip, dest_port, registry_path, file_path) alongside
   the existing gap-provider alerts.</li>
-<li><strong>New rules and matching.</strong> 28 new rules (59 total) cover execution/image
-  loads from Temp/AppData Temp/Public/Downloads, startup-folder file create,
-  shadow-copy delete, Run/IFEO/Winlogon/service key create/delete,
-  <code>ImagePath</code> value writes, cloud metadata <code>169.254.169.254</code> connects and
-  port 4444. Live calibration: Server 2022 <code>Kernel-Registry</code> event 5 carries
-  <code>ValueName</code> but an empty <code>KeyName</code>, so key-path rules use <code>CreateKey</code>
-  (<code>RelativeName</code>, 0x1000) and <code>DeleteKey</code> (<code>KeyName</code>, 0x4000) instead. Rule fields prefixed
-  with <code>=</code> match exactly (<code>=dport|4444</code>, <code>=ValueName|ImagePath</code>). The tap
+<li><strong>New rules and matching.</strong> 25 new rules (56 total) cover process starts
+  from Temp/AppData Temp/Public, image loads from Public/Downloads,
+  startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon key
+  creation, <code>ImagePath</code> value writes, cloud metadata <code>169.254.169.254</code>
+  connects and port 4444. Live calibration (Server 2022): <code>Kernel-Registry</code>
+  event 5 carries <code>ValueName</code> but an empty <code>KeyName</code> (and event 3 DeleteKey
+  has no <code>KeyName</code>), so key-path rules use <code>CreateKey</code> (<code>RelativeName</code>,
+  0x1000) and the service rule uses <code>=ValueName|ImagePath</code>. A generic
+  temp image-load rule was removed after it flagged Plasma's own PyInstaller
+  runtime DLLs (<code>%TEMP%\_MEI...</code>). Rule fields prefixed with <code>=</code> match
+  exactly (<code>=dport|4444</code>, <code>=ValueName|ImagePath</code>). The tap
   picks the highest-severity matching rule per event, and a storm keeps up to
   <code>--max-matches</code> matches buffered in memory and flushed in severity order —
   critical/high matches are never pushed out by first-arriving low matches.</li>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.37.2 — 2026-12-30
+
+- **Live calibration II (found validating 1.37.1 on WS1).**
+  - **Removed `kp-image-load-temp`.** A 16-second kernel window on WS1 produced 53 `kp-image-load-temp` matches for Plasma's own PyInstaller runtime DLLs extracted under `%TEMP%\_MEI...` (and any PyInstaller/installer app does the same). The rule is removed; process-start-from-temp/public/AppData-temp and image-load-from-public/downloads remain (56 tap rules total).
+  - **Removed `kr-service-create` and `kr-run-key-delete`.** Live debug showed `Kernel-Registry` CreateKey `RelativeName` for HKLM services is `\REGISTRY\MACHINE\SYSTEM\ControlSet001\Services\...` (no `CurrentControlSet` literal; matching `\Services\` alone also matches noisy `Tcpip\Parameters` subkey creation) and `DeleteKey` (event 3) has no `KeyName` on Server 2022. The live-verified rules are `kr-run-key-create` (`CreateKey` `RelativeName`), `kr-ifeo-create`, `kr-winlogon-create`, and `kr-service-imagepath` (`SetValueKey` `=ValueName|ImagePath`).
+  - **Live-verified on 1.37.1/1.37.2:** kernel ETW window (`--providers kernel`) enabled 3/3 providers (0 failures) with `provider_events` `{Kernel-Process:1738, Kernel-File:37490, Kernel-Registry:2924}`; matches and normalised events observed for `kr-run-key-create`, `kr-service-imagepath`, `kf-create-public`, and `kp-process-from-temp` (ProcessStart event 1 with `ImageName` device path under Temp). `tap etwti --probe` exits 3 (ELAM/PPL gated); `plasma tap etwti` shows provider present, admin true, protection none, eligible false. WS2 upgraded to 1.37.1/1.37.2; edge automation pushed/verified/restored a real Windows Firewall rule and nginx target on WS1.
+- **Tests.** 1303 collected, 1282 passed, 21 skipped; ruff clean; bandit 0 medium/high.
+
 ## 1.37.1 — 2026-12-30
 
 - **Live-estate calibration (validating 1.37.0 on WS1 / WS2).**

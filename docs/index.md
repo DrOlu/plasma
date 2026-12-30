@@ -1,12 +1,12 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.37.1</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.37.2</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.1</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.2</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 38 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 39 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 30 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 31 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 
@@ -178,6 +178,14 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 1.37.2
+
+- **Live calibration II (validating 1.37.1 on WS1).**
+  - **Removed `kp-image-load-temp`.** A 16-second kernel window produced 53 false matches for Plasma's own PyInstaller DLLs extracted under `%TEMP%\_MEI...` (as any PyInstaller/installer app would). Process-start-from-temp/public/AppData-temp and image-load-from-public/downloads remain; 56 tap rules total.
+  - **Removed `kr-service-create` and `kr-run-key-delete`.** `Kernel-Registry` CreateKey `RelativeName` for HKLM services is `\REGISTRY\MACHINE\SYSTEM\ControlSet001\Services\...` (not `CurrentControlSet`; matching `\Services\` alone is noisy) and `DeleteKey` (event 3) has no `KeyName` on Server 2022. Live-verified registry rules: `kr-run-key-create` (`CreateKey` `RelativeName`), `kr-ifeo-create`, `kr-winlogon-create`, `kr-service-imagepath` (`SetValueKey` `=ValueName|ImagePath`).
+  - **Live-verified on WS1/WS2 (1.37.1/1.37.2):** kernel ETW window `--providers kernel` enabled 3/3 providers (0 failures), `provider_events` `{Kernel-Process:1738, Kernel-File:37490, Kernel-Registry:2924}`; matches and normalised events for `kr-run-key-create`, `kr-service-imagepath`, `kf-create-public`, and `kp-process-from-temp` (ProcessStart event 1 under Temp). `tap etwti --probe` exits 3; `plasma tap etwti` reports provider present, admin, protection `none`, eligible false. Edge automation pushed/verified/restored a real Windows Firewall rule and nginx target file. WS2 upgraded; `capabilities` 231 commands / 26 tools, `eval swarm` green, `state machines` 23, `state audit` clean.
+- **Tests.** 1303 collected, 1282 passed, 21 skipped; ruff clean; bandit 0 medium/high.
 
 ## What's new in 1.37.1
 

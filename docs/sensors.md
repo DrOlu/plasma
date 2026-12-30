@@ -103,7 +103,7 @@ failure is `medium` (score 0.5). Duplicates are removed by hash. The
 ## ETW tap — the on-demand microphone
 
 `plasma-tap.exe` (krabsetw) opens a trace session for a bounded window,
-matches events against 59 rules, prints JSONL matches, and exits. No
+matches events against 56 rules, prints JSONL matches, and exits. No
 service, no persistence, no standing driver of ours.
 
 ```powershell
@@ -130,10 +130,14 @@ the default `kernel` group; the summary's per-provider `provider_events`
 counts show any enabled provider that stayed silent. Kernel matches normalise
 to `kind=process|image_load|network|registry|file` PlasmaEvents (pid, ppid,
 image, dest_ip, dest_port, registry_path, file_path) while gap matches stay
-`kind=alert`. Calibration note (Server 2022): `Kernel-Registry` event 5
-carries `ValueName` but an empty `KeyName`, so rules use `CreateKey`
-(`RelativeName`) / `DeleteKey` (`KeyName`) for key paths and `=ValueName`
-for value writes.
+`kind=alert`. Calibration notes (Server 2022, verified live): `Kernel-Registry`
+event 5 carries `ValueName` but an empty `KeyName`, and event 3 (`DeleteKey`)
+also lacks `KeyName`; rules therefore use `CreateKey` (`RelativeName`) for
+Run/IFEO/Winlogon keys and `=ValueName|ImagePath` for service value writes.
+`Kernel-Process` image loads from Temp are deliberately not alerted for
+every DLL (PyInstaller/installer extraction under `%TEMP%` would flood);
+process starts from Temp/AppData Temp/Public and image loads from
+Public/Downloads are alerted.
 
 **Rules.** Rules are case-insensitive substring matches on a named field
 (`event_id = 0` means "any"), `field=""` matches the event name, `field="*"`
@@ -145,10 +149,10 @@ rather than the first arrivals); only matched records are written. Notable
 rules include `Invoke-Mimikatz`, `MiniDumpWriteDump`, `amsiInitFailed`,
 `IEX(New-Object Net.WebClient`, `Invoke-Shellcode`, `-EncodedCommand`,
 `__EventFilter`/`ActiveScriptEventConsumer`, ngrok and trycloudflare queries,
-plus the kernel rules (execution/image load from temp/public/downloads,
-startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/service
-key create/delete, `ImagePath` value writes, cloud-metadata connect, port
-4444).
+plus the kernel rules (process start from temp/public/downloads, image load
+from public/downloads, startup-folder file create, shadow-copy delete,
+Run/IFEO/Winlogon key creation, `ImagePath` value writes, cloud-metadata
+connect, port 4444).
 
 **ETW-TI (Microsoft-Windows-Threat-Intelligence).** Ten match-all rules
 (remote VM alloc/protect/map, remote APC, SetThreadContext, remote VM
