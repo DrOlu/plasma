@@ -329,18 +329,25 @@ remain excluded; the live WS1/WS2 stores stayed clean.
 ### Telemetry depth: kernel ETW without a driver, honest ETW-TI path
 
 - **Kernel manifest providers.** `plasma tap run --providers kernel` (or
-  `kernel-process,kernel-network,kernel-registry,kernel-file`) consumes
-  Microsoft-Windows-Kernel-Process (0x50: process + image), Kernel-Network
-  (0x30: IPv4/IPv6 TCP connect/transfer), Kernel-Registry (0x5300: Set/Delete
-  value + Create/Delete key only) and Kernel-File (0x480: Create + DeletePath
-  only) from an elevated user-mode trace session. No kernel driver is
-  installed. Kernel matches normalise to `kind=process|image_load|network|
-  registry|file` PlasmaEvents (pid, ppid, image, dest_ip, dest_port,
-  registry_path, file_path) alongside the existing gap-provider alerts.
-- **New rules and matching.** 26 new rules (57 total) cover execution/image
+  `kernel-process,kernel-registry,kernel-file`) consumes
+  Microsoft-Windows-Kernel-Process (0x50: process + image), Kernel-Registry
+  (0x5300: Set/Delete value + Create/Delete key only) and Kernel-File (0x480:
+  Create + DeletePath only) from an elevated user-mode trace session. No
+  kernel driver is installed. `kernel-network` (0x30: IPv4/IPv6 TCP
+  connect/transfer) stays an explicit opt-in alias: calibrated on Server
+  2022, a user trace delivered zero events even with all keywords, so it is
+  not in the default `kernel` group; the tap summary's per-provider
+  `provider_events` counts expose any silent provider. Kernel matches
+  normalise to `kind=process|image_load|network|registry|file` PlasmaEvents
+  (pid, ppid, image, dest_ip, dest_port, registry_path, file_path) alongside
+  the existing gap-provider alerts.
+- **New rules and matching.** 28 new rules (59 total) cover execution/image
   loads from Temp/AppData Temp/Public/Downloads, startup-folder file create,
-  shadow-copy delete, Run/IFEO/Winlogon/service `ImagePath` writes, cloud
-  metadata `169.254.169.254` connects and port 4444. Rule fields prefixed
+  shadow-copy delete, Run/IFEO/Winlogon/service key create/delete,
+  `ImagePath` value writes, cloud metadata `169.254.169.254` connects and
+  port 4444. Live calibration: Server 2022 `Kernel-Registry` event 5 carries
+  `ValueName` but an empty `KeyName`, so key-path rules use `CreateKey`
+  (`RelativeName`, 0x1000) and `DeleteKey` (`KeyName`, 0x4000) instead. Rule fields prefixed
   with `=` match exactly (`=dport|4444`, `=ValueName|ImagePath`). The tap
   picks the highest-severity matching rule per event, and a storm keeps up to
   `--max-matches` matches buffered in memory and flushed in severity order —

@@ -45,7 +45,8 @@ def test_expand_providers_groups_and_dedupe():
     providers, unknown = tap.expand_providers("gap,kernel,kernel-process,wmi")
     assert unknown == []
     assert providers[:3] == ["powershell", "wmi", "dns"]
-    assert set(tap.KERNEL_PROVIDERS) <= set(providers)
+    assert set(tap.TAP_PROVIDER_GROUPS["kernel"]) <= set(providers)
+    assert "kernel-network" not in tap.TAP_PROVIDER_GROUPS["kernel"]
     assert providers.count("kernel-process") == 1
     assert providers.count("wmi") == 1
     providers, unknown = tap.expand_providers(["etwti", "bogus"])
@@ -57,16 +58,31 @@ def test_rules_cover_kernel_and_etwti_with_exact_field():
     rules = tap.load_rules(RULES)
     by_name = {r["name"]: r for r in rules}
     for name in ("kp-process-from-temp", "kp-image-load-temp",
-                 "kf-create-startup", "kr-run-key", "kn-connect-metadata",
+                 "kf-create-startup", "kr-run-key-create", "kr-service-create",
+                 "kn-connect-metadata",
                  "etwti-allocvm-remote", "etwti-queueuserapc-remote",
                  "etwti-driver-load"):
         assert name in by_name, name
     assert by_name["kr-service-imagepath"]["field"] == "=ValueName"
+    assert by_name["kr-run-key-create"]["field"] == "RelativeName"
+    assert by_name["kr-run-key-delete"]["event_id"] == 3
     assert by_name["kn-connect-port-4444"]["field"] == "=dport"
     assert by_name["etwti-allocvm-remote"]["provider"] == "etwti"
     assert by_name["etwti-allocvm-remote"]["substr"] == ""
     # every rule provider is a known alias
     assert {r["provider"] for r in rules} <= set(tap.TAP_PROVIDER_ALIASES)
+
+
+def test_load_rules_accepts_powershell_utf8_bom(tmp_path):
+    # PowerShell 5 Set-Content -Encoding UTF8 writes a BOM; round-trip must work.
+    import json as _json
+    path = tmp_path / "rules.json"
+    path.write_text(_json.dumps({"rules": [{
+        "name": "bom-rule", "provider": "kernel-process", "event_id": 1,
+        "field": "ImageName", "substr": "\\Temp\\", "severity": "high",
+        "technique": "T1055"}]}), encoding="utf-8-sig")
+    rules = tap.load_rules(path)
+    assert rules[0]["name"] == "bom-rule"
 
 
 def test_pipe_format_preserves_exact_field(tmp_path):

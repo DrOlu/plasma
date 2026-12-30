@@ -40,6 +40,7 @@
 #include <cwctype>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -250,6 +251,9 @@ struct Stats {
     // Bounded match buffer held in memory until the window closes so the
     // cap keeps the highest-severity matches, not the first arrivals.
     std::vector<std::pair<int, std::string>> buffered;
+    // Per-provider delivered event counts, printed in the final summary so
+    // a provider that is enabled but silent on this Windows build is visible.
+    std::map<std::wstring, unsigned long long> provider_events;
 };
 
 // fields worth carrying from any of our providers (try each event, keep hits)
@@ -412,6 +416,7 @@ int main(int argc, char** argv) {
                 krabs::schema schema(record, ctx.schema_locator);
                 unsigned id = schema.event_id();
                 std::wstring pname = schema.provider_name();
+                stats.provider_events[pname]++;
                 std::wstring ename = schema.event_name();
 
                 // parse candidate fields once per event
@@ -578,11 +583,25 @@ int main(int argc, char** argv) {
     }
 
     // final summary: counts only — the raw stream dies here
+    std::ostringstream provider_counts;
+    provider_counts << "{";
+    bool first_provider = true;
+    for (const auto& canonical : enabled) {
+        unsigned long long count = 0;
+        auto found = stats.provider_events.find(canonical);
+        if (found != stats.provider_events.end()) count = found->second;
+        if (!first_provider) provider_counts << ",";
+        first_provider = false;
+        std::string key_escaped;
+        JsonEscape(canonical, key_escaped);
+        provider_counts << key_escaped << ":" << count;
+    }
+    provider_counts << "}";
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
            "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
-           "\"enable_failed\":%d}\n",
+           "\"enable_failed\":%d,\"provider_events\":%s}\n",
            stats.events.load(), stats.matches.load(),
            stats.overflow.load() ? "true" : "false", enabled.size(), rules.size(),
-           enable_failed);
+           enable_failed, provider_counts.str().c_str());
     return rc;
 }

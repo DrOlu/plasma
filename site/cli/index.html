@@ -2925,9 +2925,10 @@ plasma tap etwti [--probe] [--for DURATION] [--events FILE]
 plasma tap collect --matches FILE --events FILE [--host H]
 </code></pre></div>
 <p>Bounded live ETW window. <code>--providers</code> accepts a comma list or group:
-<code>gap</code> (powershell, wmi, dns), <code>kernel</code> (kernel-process, kernel-network,
-kernel-registry, kernel-file), plus <code>dotnet</code>, <code>schannel</code>, <code>etwti</code>, and full
-provider names. Kernel providers are consumed from an elevated user-mode
+<code>gap</code> (powershell, wmi, dns), <code>kernel</code> (kernel-process, kernel-file,
+kernel-registry), plus <code>dotnet</code>, <code>schannel</code>, <code>etwti</code>, explicit opt-in
+<code>kernel-network</code> (silent on Server 2022 user traces) and full provider names.
+The tap summary includes per-provider <code>provider_events</code> counts. Kernel providers are consumed from an elevated user-mode
 session (no driver) with narrowed keywords; matches normalise to process /
 image_load / network / registry / file events. Exit 3 = the session could
 not start (no admin rights, or ETW-TI gated without an ELAM/PPL consumer).

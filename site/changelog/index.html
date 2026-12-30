@@ -1811,6 +1811,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1371-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.1 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1370-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3129,6 +3140,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1371-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.37.1 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1370-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4425,6 +4447,15 @@
 
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<h2 id="1371-2026-12-30">1.37.1 — 2026-12-30<a class="headerlink" href="#1371-2026-12-30" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Live-estate calibration (validating 1.37.0 on WS1 / WS2).</strong></li>
+<li><strong>Kernel-Registry rules now match real events.</strong> On Windows Server 2022 <code>Kernel-Registry</code> event 5 (<code>SetValueKey</code>) carries an empty <code>KeyName</code> (only <code>ValueName</code>/data), so rules keyed on <code>KeyName</code> at event 5 could never fire. The rules now use <code>CreateKey</code> (event 1, <code>RelativeName</code> — verified live) and <code>DeleteKey</code> (event 3, <code>KeyName</code>) for Run/IFEO/Winlogon/Service key creation and deletion, plus the live <code>=ValueName|ImagePath</code> rule; the dormant event-5 <code>KeyName</code> rules were removed. 59 tap rules total.</li>
+<li><strong>Kernel-Network calibrated as opt-in.</strong> On Server 2022 a user-mode trace delivered zero <code>Microsoft-Windows-Kernel-Network</code> events even with all keywords (confirmed with <code>logman</code> + <code>tracerpt</code>), so <code>kernel-network</code> is no longer in the default <code>kernel</code> group (<code>kernel</code> = kernel-process, kernel-file, kernel-registry). The alias and rules remain for hosts/builds where it emits. The tap summary now includes per-provider <code>provider_events</code> counts so an enabled-but-silent provider is visible instead of implied.</li>
+<li><strong>Rules files with BOM.</strong> <code>tap.load_rules</code> reads <code>utf-8-sig</code>, so a rules JSON written by PowerShell 5's default <code>Set-Content -Encoding UTF8</code> loads instead of failing with "Unexpected UTF-8 BOM". <code>tap etwti --probe</code> and <code>tap run</code> now exit 3 when the ETW session cannot start (matching the documented meaning).</li>
+<li><strong>Verified live on WS1:</strong> kernel ETW window (<code>--providers kernel-process,kernel-network,kernel-registry,kernel-file</code>) enabled 4/4 providers (0 failures), captured <code>Kernel-Process</code> ProcessStart + ImageLoad, <code>Kernel-File</code> create (<code>\Users\Public\...</code>), and <code>Kernel-Registry</code> value-write events; <code>plasma tap etwti</code> reported provider present, admin true, protection <code>none</code>, eligible false (honest ELAM/PPL gating); <code>tap etwti --probe</code> exited 3. Edge automation: <code>edge blocklist push --apply</code> created the Windows Firewall rule (<code>PlasmaBlocklistTest1370</code> → <code>203.0.113.9</code>), <code>verify</code> was in sync, <code>restore</code> removed the rule and rolled back the nginx target file; <code>state machines</code>, <code>state audit</code>, <code>capabilities</code> (231 commands / 26 tools) and <code>eval swarm</code> green.</li>
+<li><strong>Tests.</strong> 1303 collected, 1282 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <h2 id="1370-2026-12-30">1.37.0 — 2026-12-30<a class="headerlink" href="#1370-2026-12-30" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Telemetry depth (driverless kernel ETW + honest ETW-TI path).</strong> The ETW tap now subscribes to four kernel manifest providers from an elevated user-mode session — <code>Microsoft-Windows-Kernel-Process</code>, <code>Kernel-Network</code>, <code>Kernel-Registry</code> (write keywords only), <code>Kernel-File</code> (create/delete keywords only) — with 26 new rules (process/image from temp/public/downloads, startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/Service value writes, cloud-metadata TCP connect, port 4444) and exact <code>=field</code> matching (<code>=dport</code>, <code>=ValueName</code>). Kernel matches normalise to <code>process</code>/<code>image_load</code>/<code>network</code>/<code>registry</code>/<code>file</code> PlasmaEvents with mapped pid/ppid/image/dest_ip/dest_port/registry_path/file_path. The C++ side picks the highest-severity matching rule per event and keeps matches in a bounded severity-prioritised buffer (a storm keeps critical/high instead of first arrivals). <code>--providers</code> accepts groups <code>gap</code> and <code>kernel</code>; <code>plasma tap list</code> shows them. <code>etwti</code> alias + 10 match-all ETW-TI rules (remote VM alloc/protect/map, APC, SetThreadContext, remote read/write, suspend, driver load/unload) are shipped; <code>plasma tap etwti [--probe]</code> reports provider presence, admin, process protection level (<code>ProcessProtectionInformation</code>) and ELAM/PPL eligibility honestly — Plasma ships no kernel driver.</li>

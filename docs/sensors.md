@@ -103,7 +103,7 @@ failure is `medium` (score 0.5). Duplicates are removed by hash. The
 ## ETW tap — the on-demand microphone
 
 `plasma-tap.exe` (krabsetw) opens a trace session for a bounded window,
-matches events against 57 rules, prints JSONL matches, and exits. No
+matches events against 59 rules, prints JSONL matches, and exits. No
 service, no persistence, no standing driver of ours.
 
 ```powershell
@@ -118,15 +118,22 @@ plasma tap etwti --probe --for 2s                 # bounded ETW-TI probe
 **Gap providers** (`gap`): PowerShell (4104 script blocks), WMI activity, DNS
 client, .NET runtime, Schannel, and the Security-Auditing alias.
 
-**Kernel providers** (`kernel`, elevated user-mode, no driver): 
+**Kernel providers** (`kernel`, elevated user-mode, no driver):
 `Microsoft-Windows-Kernel-Process` (process start/stop, image load/unload),
-`Kernel-Network` (per-process TCP connect/transfer), `Kernel-Registry`
-(write keywords only: Set/Delete value, Create/Delete key) and `Kernel-File`
-(create/delete-path keywords only). Keyword masks are narrowed in the tap so
-thread/read/query firehoses never reach the callback. Kernel matches
-normalise to `kind=process|image_load|network|registry|file` PlasmaEvents
-(pid, ppid, image, dest_ip, dest_port, registry_path, file_path) while gap
-matches stay `kind=alert`.
+`Kernel-Registry` (write keywords only: Set/Delete value, Create/Delete key)
+and `Kernel-File` (create/delete-path keywords only). Keyword masks are
+narrowed in the tap so thread/read/query firehoses never reach the callback.
+`Microsoft-Windows-Kernel-Network` (per-process TCP connect/transfer) is an
+explicit opt-in alias (`--providers kernel-network`): on Windows Server 2022
+a user trace delivered zero events even with all keywords, so it is not in
+the default `kernel` group; the summary's per-provider `provider_events`
+counts show any enabled provider that stayed silent. Kernel matches normalise
+to `kind=process|image_load|network|registry|file` PlasmaEvents (pid, ppid,
+image, dest_ip, dest_port, registry_path, file_path) while gap matches stay
+`kind=alert`. Calibration note (Server 2022): `Kernel-Registry` event 5
+carries `ValueName` but an empty `KeyName`, so rules use `CreateKey`
+(`RelativeName`) / `DeleteKey` (`KeyName`) for key paths and `=ValueName`
+for value writes.
 
 **Rules.** Rules are case-insensitive substring matches on a named field
 (`event_id = 0` means "any"), `field=""` matches the event name, `field="*"`
@@ -140,7 +147,8 @@ rules include `Invoke-Mimikatz`, `MiniDumpWriteDump`, `amsiInitFailed`,
 `__EventFilter`/`ActiveScriptEventConsumer`, ngrok and trycloudflare queries,
 plus the kernel rules (execution/image load from temp/public/downloads,
 startup-folder file create, shadow-copy delete, Run/IFEO/Winlogon/service
-value writes, cloud-metadata connect, port 4444).
+key create/delete, `ImagePath` value writes, cloud-metadata connect, port
+4444).
 
 **ETW-TI (Microsoft-Windows-Threat-Intelligence).** Ten match-all rules
 (remote VM alloc/protect/map, remote APC, SetThreadContext, remote VM

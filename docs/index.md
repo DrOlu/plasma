@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.37.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.37.1</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.1</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1302 tests</span>
+<span class="raft-badge">1303 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 37 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 38 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 29 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 30 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 
@@ -178,6 +178,15 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 1.37.1
+
+- **Live-estate calibration (validating 1.37.0 on WS1 / WS2).**
+  - **Kernel-Registry rules match real events.** On Windows Server 2022 `Kernel-Registry` event 5 (`SetValueKey`) carries an empty `KeyName`, so rules keyed on `KeyName` at event 5 could never fire. Rules now use `CreateKey` (event 1, `RelativeName` — verified live) and `DeleteKey` (event 3, `KeyName`) for Run/IFEO/Winlogon/Service key creation and deletion, plus the live `=ValueName|ImagePath` rule; dormant event-5 `KeyName` rules were removed. 59 tap rules total.
+  - **Kernel-Network made opt-in.** On Server 2022 a user trace delivered zero `Microsoft-Windows-Kernel-Network` events even with all keywords (confirmed with `logman` + `tracerpt`), so `kernel-network` left the default `kernel` group (`kernel` = kernel-process, kernel-file, kernel-registry); the alias and rules remain for hosts/builds where it emits. The tap summary now reports per-provider `provider_events` counts so an enabled-but-silent provider is visible.
+  - **BOM-proof rules and honest exit codes.** `tap.load_rules` reads `utf-8-sig` (PowerShell 5 default UTF-8 writes a BOM); `tap etwti --probe` and `tap run` exit 3 when the ETW session cannot start.
+  - **Verified live on WS1:** 4/4 kernel providers enabled (0 failures), `Kernel-Process` ProcessStart/ImageLoad, `Kernel-File` create and `Kernel-Registry` value-write captured and normalised; `tap etwti` reported provider present, admin, protection `none`, eligible false; `tap etwti --probe` exit 3; `edge blocklist push --apply` created a real Windows Firewall rule (`PlasmaBlocklistTest1370` → `203.0.113.9`), `verify` in sync, `restore` removed it and rolled back an nginx target; `state machines`, `state audit`, `capabilities` (231 commands / 26 tools) and `eval swarm` green.
+- **Tests.** 1303 collected, 1282 passed, 21 skipped; ruff clean; bandit 0 medium/high.
 
 ## What's new in 1.37.0
 

@@ -175,9 +175,10 @@ plasma tap collect --matches FILE --events FILE [--host H]
 ```
 
 Bounded live ETW window. `--providers` accepts a comma list or group:
-`gap` (powershell, wmi, dns), `kernel` (kernel-process, kernel-network,
-kernel-registry, kernel-file), plus `dotnet`, `schannel`, `etwti`, and full
-provider names. Kernel providers are consumed from an elevated user-mode
+`gap` (powershell, wmi, dns), `kernel` (kernel-process, kernel-file,
+kernel-registry), plus `dotnet`, `schannel`, `etwti`, explicit opt-in
+`kernel-network` (silent on Server 2022 user traces) and full provider names.
+The tap summary includes per-provider `provider_events` counts. Kernel providers are consumed from an elevated user-mode
 session (no driver) with narrowed keywords; matches normalise to process /
 image_load / network / registry / file events. Exit 3 = the session could
 not start (no admin rights, or ETW-TI gated without an ELAM/PPL consumer).

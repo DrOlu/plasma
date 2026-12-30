@@ -525,6 +525,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1371" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.37.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1370" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2788,6 +2799,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1371" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.37.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1370" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3600,21 +3622,21 @@
 
 
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.37.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.37.1</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.1</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1302 tests</span>
+<span class="raft-badge">1303 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -3671,9 +3693,9 @@ validation, operations and troubleshooting.</p>
 <h2 id="pdf-guides">PDF guides<a class="headerlink" href="#pdf-guides" title="Permanent link">&para;</a></h2>
 <p>The same material as printable, offline documents:</p>
 <ul>
-<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 37 pages)</a> — architecture,
+<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 38 pages)</a> — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.</li>
-<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 29 pages)</a> —
+<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 30 pages)</a> —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.</li>
 </ul>
@@ -3846,6 +3868,15 @@ write <code>events.jsonl</code> directly and never get a shell.</p>
 Outbound adapters push bounded batches: <code>plasma export webhook|syslog</code>.
 See <a href="plugin-api/">Plugins</a> for the manifest, protocol, lifecycle, security
 model and schemas.</p>
+<h2 id="whats-new-in-1371">What's new in 1.37.1<a class="headerlink" href="#whats-new-in-1371" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Live-estate calibration (validating 1.37.0 on WS1 / WS2).</strong></li>
+<li><strong>Kernel-Registry rules match real events.</strong> On Windows Server 2022 <code>Kernel-Registry</code> event 5 (<code>SetValueKey</code>) carries an empty <code>KeyName</code>, so rules keyed on <code>KeyName</code> at event 5 could never fire. Rules now use <code>CreateKey</code> (event 1, <code>RelativeName</code> — verified live) and <code>DeleteKey</code> (event 3, <code>KeyName</code>) for Run/IFEO/Winlogon/Service key creation and deletion, plus the live <code>=ValueName|ImagePath</code> rule; dormant event-5 <code>KeyName</code> rules were removed. 59 tap rules total.</li>
+<li><strong>Kernel-Network made opt-in.</strong> On Server 2022 a user trace delivered zero <code>Microsoft-Windows-Kernel-Network</code> events even with all keywords (confirmed with <code>logman</code> + <code>tracerpt</code>), so <code>kernel-network</code> left the default <code>kernel</code> group (<code>kernel</code> = kernel-process, kernel-file, kernel-registry); the alias and rules remain for hosts/builds where it emits. The tap summary now reports per-provider <code>provider_events</code> counts so an enabled-but-silent provider is visible.</li>
+<li><strong>BOM-proof rules and honest exit codes.</strong> <code>tap.load_rules</code> reads <code>utf-8-sig</code> (PowerShell 5 default UTF-8 writes a BOM); <code>tap etwti --probe</code> and <code>tap run</code> exit 3 when the ETW session cannot start.</li>
+<li><strong>Verified live on WS1:</strong> 4/4 kernel providers enabled (0 failures), <code>Kernel-Process</code> ProcessStart/ImageLoad, <code>Kernel-File</code> create and <code>Kernel-Registry</code> value-write captured and normalised; <code>tap etwti</code> reported provider present, admin, protection <code>none</code>, eligible false; <code>tap etwti --probe</code> exit 3; <code>edge blocklist push --apply</code> created a real Windows Firewall rule (<code>PlasmaBlocklistTest1370</code> → <code>203.0.113.9</code>), <code>verify</code> in sync, <code>restore</code> removed it and rolled back an nginx target; <code>state machines</code>, <code>state audit</code>, <code>capabilities</code> (231 commands / 26 tools) and <code>eval swarm</code> green.</li>
+<li><strong>Tests.</strong> 1303 collected, 1282 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <h2 id="whats-new-in-1370">What's new in 1.37.0<a class="headerlink" href="#whats-new-in-1370" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Telemetry depth — driverless kernel ETW, honest ETW-TI path.</strong></li>

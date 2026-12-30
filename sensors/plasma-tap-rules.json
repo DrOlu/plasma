@@ -416,36 +416,6 @@
       "fidelity": "medium"
     },
     {
-      "name": "kr-run-key",
-      "provider": "kernel-registry",
-      "event_id": 5,
-      "field": "KeyName",
-      "substr": "\\CurrentVersion\\Run",
-      "severity": "high",
-      "technique": "T1547.001",
-      "fidelity": "high"
-    },
-    {
-      "name": "kr-ifeo",
-      "provider": "kernel-registry",
-      "event_id": 5,
-      "field": "KeyName",
-      "substr": "\\Image File Execution Options\\",
-      "severity": "high",
-      "technique": "T1546.012",
-      "fidelity": "high"
-    },
-    {
-      "name": "kr-winlogon",
-      "provider": "kernel-registry",
-      "event_id": 5,
-      "field": "KeyName",
-      "substr": "\\Windows NT\\CurrentVersion\\Winlogon",
-      "severity": "high",
-      "technique": "T1547.004",
-      "fidelity": "high"
-    },
-    {
       "name": "kr-service-imagepath",
       "provider": "kernel-registry",
       "event_id": 5,
@@ -583,6 +553,56 @@
       "substr": "-EncodedCommand",
       "severity": "medium",
       "technique": "T1027",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kr-run-key-create",
+      "provider": "kernel-registry",
+      "event_id": 1,
+      "field": "RelativeName",
+      "substr": "\\CurrentVersion\\Run",
+      "severity": "high",
+      "technique": "T1547.001",
+      "fidelity": "high"
+    },
+    {
+      "name": "kr-run-key-delete",
+      "provider": "kernel-registry",
+      "event_id": 3,
+      "field": "KeyName",
+      "substr": "\\CurrentVersion\\Run",
+      "severity": "medium",
+      "technique": "T1112",
+      "fidelity": "medium"
+    },
+    {
+      "name": "kr-ifeo-create",
+      "provider": "kernel-registry",
+      "event_id": 1,
+      "field": "RelativeName",
+      "substr": "\\Image File Execution Options\\",
+      "severity": "high",
+      "technique": "T1546.012",
+      "fidelity": "high"
+    },
+    {
+      "name": "kr-winlogon-create",
+      "provider": "kernel-registry",
+      "event_id": 1,
+      "field": "RelativeName",
+      "substr": "\\Windows NT\\CurrentVersion\\Winlogon",
+      "severity": "high",
+      "technique": "T1547.004",
+      "fidelity": "high"
+    },
+    {
+      "name": "kr-service-create",
+      "provider": "kernel-registry",
+      "event_id": 1,
+      "field": "RelativeName",
+      "substr": "\\CurrentControlSet\\Services\\",
+      "severity": "medium",
+      "technique": "T1543.003",
       "fidelity": "medium"
     }
   ]

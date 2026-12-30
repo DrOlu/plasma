@@ -2896,7 +2896,7 @@ def cmd_tap_run(args) -> int:
                                           host=_platform.node() or "localhost")
     print(json.dumps(result, indent=2, default=str))
     if not summary.get("ok"):
-        return 1
+        return 3 if summary.get("rc") == 3 else 1
     if summary.get("rc") != 0:
         return 3
     return 0
@@ -2967,8 +2967,10 @@ def cmd_tap_etwti(args) -> int:
         return 0
     probe = result.get("probe") or {}
     summary = probe.get("summary") if isinstance(probe, dict) else None
-    if not isinstance(summary, dict) or not summary.get("ok"):
+    if not isinstance(summary, dict):
         return 1
+    if not summary.get("ok"):
+        return 3 if summary.get("rc") == 3 else 1
     return 0 if summary.get("rc") == 0 else 3
 
 

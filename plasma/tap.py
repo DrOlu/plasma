@@ -50,7 +50,12 @@ KERNEL_PROVIDERS = ("kernel-process", "kernel-network", "kernel-registry",
                     "kernel-file")
 TAP_PROVIDER_GROUPS = {
     "gap": ["powershell", "wmi", "dns"],
-    "kernel": list(KERNEL_PROVIDERS),
+    # Live-calibrated on Windows Server 2022: Kernel-Process, Kernel-File and
+    # Kernel-Registry deliver events from an elevated user-mode session.
+    # Kernel-Network is kept as an explicit opt-in alias: on Server 2022 a
+    # user trace received zero events even with all keywords, so the default
+    # kernel group does not promise it.
+    "kernel": ["kernel-process", "kernel-file", "kernel-registry"],
 }
 ETWTI_PROVIDER = "Microsoft-Windows-Threat-Intelligence"
 SEVERITY_SCORE = {"info": 0.1, "low": 0.3, "medium": 0.5, "high": 0.8, "critical": 1.0}
@@ -64,7 +69,9 @@ _SECONDS = {"s": 1, "m": 60, "h": 3600, "": 1}
 # ---------------------------------------------------------------------------
 
 def load_rules(path) -> list[dict]:
-    blob = json.loads(Path(path).read_text(encoding="utf-8"))
+    # utf-8-sig: PowerShell 5's default Set-Content -Encoding UTF8 writes a
+    # BOM; a hand-written rules file must not fail to parse because of it.
+    blob = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     rules = blob.get("rules")
     if not isinstance(rules, list):
         raise TypeError("rules file has no 'rules' array")
