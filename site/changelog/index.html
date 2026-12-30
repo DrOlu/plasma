@@ -1811,6 +1811,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1361-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.36.1 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1360-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3107,6 +3118,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1361-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.36.1 — 2026-12-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1360-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4384,6 +4406,13 @@
 <p>The canonical history lives in
 <a href="https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md">CHANGELOG.md</a>.
 Highlights by release:</p>
+<h2 id="1361-2026-12-30">1.36.1 — 2026-12-30<a class="headerlink" href="#1361-2026-12-30" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Live-estate calibration (validating 1.36.0 on WS1/WS2).</strong> <code>swarm_spawn_rate</code> excludes Plasma's own installers (<code>_is_self</code>) and cloud/install/service-wrapper launch agents (<code>ec2launch.exe</code>, <code>ec2launchv2.exe</code>, <code>ec2config.exe</code>, <code>cloudbase-init.exe</code>, <code>sysprep.exe</code>, <code>setup.exe</code>, <code>unattend.exe</code>, <code>nssm.exe</code>, <code>winsw.exe</code>); <code>swarm_lolbin_breadth</code> counts only named accounts (skips <code>-</code>, SYSTEM and machine accounts) and keys on the bare account. Real stores scan clean on both hosts.</li>
+<li><strong>Journal robustness.</strong> <code>enforce._read_journal</code> skips non-object lines (a JSON-array line in a hand-edited journal no longer crashes <code>enforce expire</code>/<code>renew</code> or other readers).</li>
+<li><strong>Windows PID probe hardened.</strong> <code>jobs._pid_alive</code> declares Win32 <code>argtypes</code>/<code>restype</code> (HANDLE-safe) so handle truncation cannot produce a false "lost" job (root cause of an intermittent windows-latest py3.12 CI flake in <code>job submit --wait</code>).</li>
+<li><strong>Tests.</strong> 1 new test plus extended assertions; 1224 collected; full suite, ruff and bandit (0 medium/high) pass.</li>
+</ul>
 <h2 id="1360-2026-12-30">1.36.0 — 2026-12-30<a class="headerlink" href="#1360-2026-12-30" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Edge.</strong> <code>plasma edge follow</code> incremental byte-offset streaming into a bounded rolling window with a HyperLogLog distinct-source sketch (<code>plasma/sketch.py</code>); <code>edge_army_signature</code>, <code>edge_swarm_single_shot</code>, <code>edge_swarm_subnet</code>; trusted-proxy X-Forwarded-For resolution (<code>edge.trusted_proxies</code>, <code>--trusted-proxy</code>); <code>plasma edge blocklist list|add|remove|export|expire</code> with TTL, allowlist and /8 guards and cidr/nginx/iis/json exports.</li>

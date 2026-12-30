@@ -55,6 +55,15 @@ BRANCH_EXCLUDED_PARENTS = frozenset(BENIGN_SERVICE_PARENTS) | frozenset({
     "explorer.exe", "taskhostw.exe", "lsass.exe", "csrss.exe", "smss.exe",
     "wininit.exe", "winlogon.exe", "runtimebroker.exe",
 })
+# Cloud/OS launch and install agents legitimately spawn many children in a
+# burst when a host boots (ec2launch runs its startup scripts; setup/sysprep
+# run installers). Excluded like the service hosts; Plasma's own binaries
+# are excluded by _is_self.
+SPAWN_EXCLUDED_PARENTS = BRANCH_EXCLUDED_PARENTS | frozenset({
+    "ec2launch.exe", "ec2launchv2.exe", "ec2config.exe",
+    "cloudbase-init.exe", "sysprep.exe", "setup.exe", "unattend.exe",
+    "nssm.exe", "winsw.exe",
+})
 
 # Identity rows that count as a failure across SMB/Kerberos/NTLM.
 FAILURE_IDS = frozenset({4625, 4771, 4776})
@@ -313,8 +322,8 @@ def scan_rows(rows: list[dict], host: str | None = None,
                 source = str(row.get("dest_ip") or "").strip()
                 spray_groups[(host_key, source)].append((stamp, row, account))
         kind = str(row.get("kind") or "").lower()
-        if parent and parent not in BRANCH_EXCLUDED_PARENTS and kind in (
-                "process", "alert", ""):
+        if parent and parent not in SPAWN_EXCLUDED_PARENTS and \
+                not _is_self(parent) and kind in ("process", "alert", ""):
             ppid = str(row.get("ppid") or "")
             spawn_groups[(host_key, parent, ppid)].append((stamp, row))
         cmdline = str(row.get("cmdline") or "")
@@ -324,8 +333,11 @@ def scan_rows(rows: list[dict], host: str | None = None,
                     recon_groups[host_key].append((stamp, row, verb_name))
         if image and kind in ("process", "alert", "") and \
                 image in LOLBIN_IMAGES:
-            user = str(row.get("user") or "").strip().lower()
-            lolbin_groups[(host_key, user)].append((stamp, row, image))
+            # Only named accounts: boot/service rows attributed to "-" or a
+            # machine account mix unrelated system tasks into one bucket.
+            user = _account(row.get("user"))
+            if user:
+                lolbin_groups[(host_key, user)].append((stamp, row, image))
         dest_ip = str(row.get("dest_ip") or "").strip()
         if kind == "network" and image and dest_ip:
             beacon_groups[(host_key, image, dest_ip)].append((stamp, row, dest_ip))

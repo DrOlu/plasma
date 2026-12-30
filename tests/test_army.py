@@ -347,6 +347,14 @@ def test_swarm_spawn_rate_detected_and_excluded_parents():
                 for index in range(25)]
     assert [f for f in swarm.scan_rows(excluded)
             if f["type"] == "swarm_spawn_rate"] == []
+    # Cloud launch / install agents and Plasma's own installers are excluded.
+    for parent in ("ec2launch.exe", "plasma-1.35.1-windows-x64.exe",
+                   "setup.exe", "nssm.exe"):
+        launch = [_proc(100 - index, parent=parent, ppid=7,
+                        process="powershell.exe", pid=400 + index)
+                  for index in range(22)]
+        assert [f for f in swarm.scan_rows(launch)
+                if f["type"] == "swarm_spawn_rate"] == [], parent
 
 
 def test_swarm_recon_and_self_exclusion():
@@ -379,7 +387,7 @@ def test_swarm_lolbin_breadth():
     findings = [f for f in swarm.scan_rows(rows)
                 if f["type"] == "swarm_lolbin_breadth"]
     assert findings and findings[0]["distinct_images"] == 6
-    assert findings[0]["user"] == "corp\\bob"
+    assert findings[0]["user"] == "bob"
     below = rows[:5]
     assert [f for f in swarm.scan_rows(below)
             if f["type"] == "swarm_lolbin_breadth"] == []
@@ -388,6 +396,15 @@ def test_swarm_lolbin_breadth():
                    cmdline=image, user=f"CORP\\u{index}", pid=50 + index)
              for index, image in enumerate(images)]
     assert [f for f in swarm.scan_rows(split)
+            if f["type"] == "swarm_lolbin_breadth"] == []
+    # Rows with no named account ("-", machine accounts, SYSTEM) are ignored.
+    unknown = [_proc(300 - index * 5, process=image, parent="cmd.exe",
+                     cmdline=image, user="-", pid=60 + index)
+               for index, image in enumerate(images)]
+    unknown += [_proc(300 - index * 5, process=image, parent="cmd.exe",
+                      cmdline=image, user=f"WS{index}$", pid=70 + index)
+                for index, image in enumerate(images)]
+    assert [f for f in swarm.scan_rows(unknown)
             if f["type"] == "swarm_lolbin_breadth"] == []
 
 
@@ -818,6 +835,21 @@ def test_enforce_renew_keeps_lease_and_parse_policy(tmp_path):
         "id": 2, "ts": _ts(10), "action": "kill_process", "target": "5",
         "status": "applied"}) + "\n")
     assert enforce.renew(tmp_path, 2)["ok"] is False
+
+
+def test_enforce_expire_tolerates_non_object_journal_lines(tmp_path):
+    now = time.time()
+    good = {"id": 1, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                         time.gmtime(now - 600)),
+            "action": "block_ip", "target": "203.0.113.9",
+            "status": "applied", "auto": True, "lease_until": now - 30,
+            "mode": "auto"}
+    # A JSON array line (hand-edited file) must be skipped, not crash.
+    journal = tmp_path / "enforce-journal.jsonl"
+    journal.write_text(json.dumps([good]) + "\n" + json.dumps(good) + "\n")
+    result = enforce.expire(tmp_path, now=now)
+    assert result["ok"] is True and result["expired"] == 1
+    assert enforce._read_journal(tmp_path)[0]["id"] == 1
 
 
 def test_enforce_per_type_hourly_cap(tmp_path, monkeypatch):

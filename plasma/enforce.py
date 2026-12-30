@@ -127,9 +127,11 @@ def _read_journal(root) -> list[dict]:
             if not line.strip():
                 continue
             try:
-                rows.append(json.loads(line))
+                parsed = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if isinstance(parsed, dict):
+                rows.append(parsed)
     return rows
 
 

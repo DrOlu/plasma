@@ -4,6 +4,13 @@ The canonical history lives in
 [CHANGELOG.md](https://github.com/DrOlu/plasma/blob/main/CHANGELOG.md).
 Highlights by release:
 
+## 1.36.1 — 2026-12-30
+
+- **Live-estate calibration (validating 1.36.0 on WS1/WS2).** `swarm_spawn_rate` excludes Plasma's own installers (`_is_self`) and cloud/install/service-wrapper launch agents (`ec2launch.exe`, `ec2launchv2.exe`, `ec2config.exe`, `cloudbase-init.exe`, `sysprep.exe`, `setup.exe`, `unattend.exe`, `nssm.exe`, `winsw.exe`); `swarm_lolbin_breadth` counts only named accounts (skips `-`, SYSTEM and machine accounts) and keys on the bare account. Real stores scan clean on both hosts.
+- **Journal robustness.** `enforce._read_journal` skips non-object lines (a JSON-array line in a hand-edited journal no longer crashes `enforce expire`/`renew` or other readers).
+- **Windows PID probe hardened.** `jobs._pid_alive` declares Win32 `argtypes`/`restype` (HANDLE-safe) so handle truncation cannot produce a false "lost" job (root cause of an intermittent windows-latest py3.12 CI flake in `job submit --wait`).
+- **Tests.** 1 new test plus extended assertions; 1224 collected; full suite, ruff and bandit (0 medium/high) pass.
+
 ## 1.36.0 — 2026-12-30
 
 - **Edge.** `plasma edge follow` incremental byte-offset streaming into a bounded rolling window with a HyperLogLog distinct-source sketch (`plasma/sketch.py`); `edge_army_signature`, `edge_swarm_single_shot`, `edge_swarm_subnet`; trusted-proxy X-Forwarded-For resolution (`edge.trusted_proxies`, `--trusted-proxy`); `plasma edge blocklist list|add|remove|export|expire` with TTL, allowlist and /8 guards and cidr/nginx/iis/json exports.
