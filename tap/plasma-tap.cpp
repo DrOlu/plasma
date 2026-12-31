@@ -362,6 +362,21 @@ std::wstring ParseIpField(krabs::parser& parser, const wchar_t* field) {
     }
 }
 
+std::string FormatClassicV4(const unsigned char* b) {
+    return std::to_string(b[0]) + "." + std::to_string(b[1]) + "." +
+           std::to_string(b[2]) + "." + std::to_string(b[3]);
+}
+
+std::string FormatClassicV6(const unsigned char* b) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%x:%x:%x:%x:%x:%x:%x:%x",
+             (b[0] << 8) | b[1], (b[2] << 8) | b[3],
+             (b[4] << 8) | b[5], (b[6] << 8) | b[7],
+             (b[8] << 8) | b[9], (b[10] << 8) | b[11],
+             (b[12] << 8) | b[13], (b[14] << 8) | b[15]);
+    return std::string(buf);
+}
+
 }  // namespace
 
 // console-ctrl bridge so Ctrl+C ends the session cleanly
@@ -442,20 +457,88 @@ int main(int argc, char** argv) {
     auto handle_record = [&](const EVENT_RECORD& record,
                              const krabs::trace_context& ctx,
                              const std::wstring& canonical) {
-            try {
-                stats.events++;
+        try {
+            stats.events++;
+            unsigned id = 0;
+            std::wstring pname = canonical;
+            std::wstring ename;
+            std::vector<std::pair<std::wstring, std::wstring>> props;
+            unsigned long long event_pid = record.EventHeader.ProcessId;
+            LARGE_INTEGER ts_li;
+            ts_li.QuadPart = record.EventHeader.TimeStamp;
+            std::string ts_iso = IsoFromFT(ts_li);
+            if (canonical == L"Microsoft-Windows-Kernel-Network") {
+                const unsigned char* data =
+                    reinterpret_cast<const unsigned char*>(record.UserData);
+                size_t len = record.UserDataLength;
+                unsigned opcode = record.EventHeader.EventDescriptor.Id;
+                unsigned version = record.EventHeader.EventDescriptor.Version;
+                bool v4connect = (opcode == 12 || opcode == 15);
+                bool v6connect = (opcode == 28 || opcode == 31);
+                {
+                    std::lock_guard<std::mutex> plock(stats.file_mutex);
+                    stats.provider_events[canonical]++;
+                }
+                if (!data || (!v4connect && !v6connect)) return;
+                const unsigned char* ptr = data;
+                const unsigned char* pend = data + len;
+                uint32_t pid = 0, psize = 0;
+                unsigned char daddr[16] = {0}, saddr[16] = {0};
+                uint16_t dport = 0, sport = 0;
+                auto read_u32 = [&](const unsigned char*& p, uint32_t& out) -> bool {
+                    if (pend - p < 4) return false;
+                    out = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                          ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+                    p += 4;
+                    return true;
+                };
+                if (version == 0) {
+                    if (!v4connect || pend - ptr < 20) return;
+                    memcpy(daddr, ptr, 4); ptr += 4;
+                    memcpy(saddr, ptr, 4); ptr += 4;
+                    if (pend - ptr < 4) return;
+                    dport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
+                    sport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
+                    if (!read_u32(ptr, psize)) return;
+                    if (!read_u32(ptr, pid)) return;
+                } else {
+                    if (!read_u32(ptr, pid)) return;
+                    if (!read_u32(ptr, psize)) return;
+                    size_t ip_len = v6connect ? 16 : 4;
+                    if ((size_t)(pend - ptr) < ip_len * 2 + 4) return;
+                    memcpy(daddr, ptr, ip_len); ptr += ip_len;
+                    memcpy(saddr, ptr, ip_len); ptr += ip_len;
+                    dport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
+                    sport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
+                }
+                id = opcode;
+                ename = v6connect
+                    ? (opcode == 28 ? L"ConnectIPV6" : L"AcceptIPV6")
+                    : (opcode == 12 ? L"ConnectIPV4" : L"AcceptIPV4");
+                event_pid = pid;
+                props.emplace_back(L"PID", std::to_wstring(pid));
+                props.emplace_back(L"size", std::to_wstring(psize));
+                props.emplace_back(L"dport", std::to_wstring(dport));
+                props.emplace_back(L"sport", std::to_wstring(sport));
+                props.emplace_back(L"daddr", ToWide(
+                    v6connect ? FormatClassicV6(daddr) : FormatClassicV4(daddr)));
+                props.emplace_back(L"saddr", ToWide(
+                    v6connect ? FormatClassicV6(saddr) : FormatClassicV4(saddr)));
+            } else {
                 krabs::schema schema(record, ctx.schema_locator);
-                unsigned id = schema.event_id();
-                std::wstring pname;
+                id = schema.event_id();
                 try { pname = schema.provider_name(); } catch (...) { pname = canonical; }
-                if (canonical == L"Microsoft-Windows-Kernel-Network") pname = canonical;
-                stats.provider_events[canonical]++;
-                std::wstring ename;
+                {
+                    std::lock_guard<std::mutex> plock(stats.file_mutex);
+                    stats.provider_events[canonical]++;
+                }
                 try { ename = schema.event_name(); } catch (...) { ename = L""; }
+                LARGE_INTEGER ts = schema.timestamp();
+                ts_iso = IsoFromFT(ts);
+                event_pid = schema.process_id();
 
                 // parse candidate fields once per event
                 krabs::parser parser(schema);
-                std::vector<std::pair<std::wstring, std::wstring>> props;
                 for (const wchar_t* f : kFieldCandidates) {
                     std::wstring v = ParseStringField(parser, f);
                     if (!v.empty()) props.emplace_back(f, v);
@@ -469,6 +552,7 @@ int main(int argc, char** argv) {
                     std::wstring v = ParseIpField(parser, f);
                     if (!v.empty()) props.emplace_back(f, v);
                 }
+            }
 
                 // deterministic match pass: highest severity wins per
                 // event (ties keep rule-file order)
@@ -514,11 +598,11 @@ int main(int argc, char** argv) {
                 if (!hit) return;
 
                 std::ostringstream line;
-                line << "{\"ts\":\"" << IsoFromFT(schema.timestamp()) << "\""
+                line << "{\"ts\":\"" << ts_iso << "\""
                      << ",\"provider\":\"" << Utf8(pname) << "\""
                      << ",\"event_id\":" << id
                      << ",\"event_name\":\"" << Utf8(ename) << "\""
-                     << ",\"pid\":" << schema.process_id()
+                     << ",\"pid\":" << event_pid
                      << ",\"rule\":\"" << Utf8(hit->name) << "\""
                      << ",\"severity\":\"" << Utf8(hit->severity) << "\""
                      << ",\"technique\":\"" << Utf8(hit->technique) << "\""
@@ -557,9 +641,9 @@ int main(int argc, char** argv) {
                         stats.buffered[weakest] = std::make_pair(hit_rank, rendered);
                     }
                 }
-            } catch (...) {
-                // a malformed event must never take the tap down
-            }
+        } catch (...) {
+            // a malformed event must never take the tap down
+        }
     };
 
     for (const auto& canonical : requested) {
