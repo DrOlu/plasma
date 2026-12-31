@@ -467,6 +467,7 @@ static std::atomic<unsigned long long> g_net_parse_faults{0};
 static std::atomic<unsigned long long> g_net_id_hist[64];
 static std::atomic<unsigned long long> g_net_op_hist[64];
 static std::atomic<unsigned long long> g_net_code_hist[16];
+static FILE* g_tap_dbg = nullptr;
 static std::mutex g_net_err_mutex;
 static std::string g_net_err;
 static std::function<void(const EVENT_RECORD&, const krabs::trace_context&)> g_net_cb;
@@ -556,10 +557,12 @@ int main(int argc, char** argv) {
                     std::lock_guard<std::mutex> plock(stats.file_mutex);
                     stats.provider_events[canonical]++;
                 }
+                if (g_tap_dbg) { fprintf(g_tap_dbg, "enter id=%u op=%u ver=%u len=%u prov=%08x\n", record.EventHeader.EventDescriptor.Id, record.EventHeader.EventDescriptor.Opcode, record.EventHeader.EventDescriptor.Version, record.UserDataLength, (unsigned)record.EventHeader.ProviderId.Data1); fflush(g_tap_dbg); }
                 g_net_id_hist[record.EventHeader.EventDescriptor.Id & 63].fetch_add(1);
                 g_net_op_hist[record.EventHeader.EventDescriptor.Opcode & 63].fetch_add(1);
                 ClassicNet cn;
                 int prc = ParseClassicNet(record, &cn);
+                if (g_tap_dbg) { fprintf(g_tap_dbg, "parsed prc=%d op=%u pid=%u dport=%u\n", prc, cn.opcode, cn.pid, (unsigned)cn.dport); fflush(g_tap_dbg); }
                 if (prc == 3) return;
                 if (prc != 0) {
                     g_net_parse_faults.fetch_add(1);
@@ -579,6 +582,7 @@ int main(int argc, char** argv) {
                     v6 ? FormatClassicV6(cn.daddr) : FormatClassicV4(cn.daddr)));
                 props.emplace_back(L"saddr", ToWide(
                     v6 ? FormatClassicV6(cn.saddr) : FormatClassicV4(cn.saddr)));
+                if (g_tap_dbg) { fprintf(g_tap_dbg, "props done\n"); fflush(g_tap_dbg); }
             } else {
                 krabs::schema schema(record, ctx.schema_locator);
                 id = schema.event_id();
@@ -650,6 +654,7 @@ int main(int argc, char** argv) {
                     }
                     if (hit_rank >= 5) break;  // critical cannot be beaten
                 }
+                if (g_tap_dbg) { fprintf(g_tap_dbg, "match done hit=%d\n", hit ? 1 : 0); fflush(g_tap_dbg); }
                 if (!hit) return;
 
                 std::ostringstream line;
@@ -680,6 +685,7 @@ int main(int argc, char** argv) {
                 line << "}}";
 
                 std::string rendered = line.str();
+                if (g_tap_dbg) { fprintf(g_tap_dbg, "emit line len=%zu\n", rendered.size()); fflush(g_tap_dbg); }
                 std::lock_guard<std::mutex> lock(stats.file_mutex);
                 if (stats.buffered.size() < max_matches) {
                     stats.buffered.emplace_back(hit_rank, rendered);
@@ -734,6 +740,7 @@ int main(int argc, char** argv) {
     // (zero events on Server 2022) but the kernel trace is what delivers.
     std::thread net_thread;
     if (want_network) {
+        g_tap_dbg = fopen((out_path + ".dbg").c_str(), "w");
         net_thread = std::thread([session, &handle_record]() {
             try {
                 g_net_cb = [&handle_record](const EVENT_RECORD& record,
@@ -798,6 +805,7 @@ int main(int argc, char** argv) {
         printf("{\"ok\":false,\"error\":\"trace failed (unknown)\"}\n");
         rc = 3;
     }
+    if (g_tap_dbg) { fclose(g_tap_dbg); g_tap_dbg = nullptr; }
     if (stopper.joinable()) stopper.join();
     if (net_thread.joinable()) {
         krabs::kernel_trace* nt = g_net_trace.load();
