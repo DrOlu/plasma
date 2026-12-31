@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.39.0 — 2027-01-01
+
+- **Lake-less zero-day evidence ladder.** New `zeroday` command group and `plasma/zeroday.py`:
+  - **Bounded causal sketch.** Fixed-size per-host sketch (512 atoms, 512 edges, 64 motifs, 128 pending writes, 4×256 Count-Min cells, 8,192-bit Bloom filter) over privacy-safe behaviour atoms; SHA-256 sealed `zeroday-state.json`; explicit `plasma zeroday baseline` learning so `watch` never poisons its own baseline.
+  - **Surprise and compound novelty.** Rarity, unseen atoms/edges, generic motifs and risk flags; cold baselines cap at 4.0 and pure novelty caps at 6.4; high conviction requires independent proof.
+  - **Generic motifs.** `write_then_exec`, `user_writable_exec`, `credential_access`, `persistence_write`, `office_child`, `script_host`, `exec_network`, `service_install`, `hive_dump`, `suspicious_encoded`.
+  - **Memory proof.** `memory_proof()` / `memory_gate()` correlate score-gated PIDs with HollowsHunter findings and never claim clean without a scan.
+  - **Honey bait.** `plasma zeroday bait deploy|status|scan` writes four harmless bait files with random markers, fake identities and full paths (generic basenames alone do not match).
+  - **Cross-host vaccines.** `plasma/vaccine.py` produces 64-bit SimHash/4×16-bit LSH fingerprints; host ledgers carry only hashes/bands/counts, estate merge finds identical risky behaviour on two or more hosts (`estate_shared_behaviour`).
+  - **Edge request-shape anomaly.** `edge.shape_findings()` detects novel, high-entropy URL shapes with a strong error ratio from one source and feeds the existing edge finding/blocklist path. Strict thresholds keep ordinary static assets and crawlers quiet.
+  - **Agent intent/taint.** `plasma/agentguard.py` and `plasma zeroday agent` score source-to-sink taint and sequence drift from the hash-chained agent ledger; MCP `evaluate_agent_call` attaches an observational `intent` assessment. No new blocking path.
+  - **Analyst brief.** `plasma zeroday brief` returns deterministic hypotheses and the likely next memory probe. `analyst_brief(..., explainer=...)` accepts an advisory local model whose text never changes a score.
+  - **Watch integration.** `watch once` runs the evidence ladder once a baseline exists, dedupes candidates in `zeroday-watch-state.json`, and remains silent without a baseline.
+- **Tests.** 1346 collected, 1325 passed, 21 skipped; ruff clean; bandit 0 medium/high. 300 served commands.
+
 ## 1.38.0 — 2026-12-31
 
 - **Kernel depth, ETW-TI broker path and rule calibration.**

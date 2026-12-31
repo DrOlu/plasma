@@ -71,7 +71,7 @@ GROUPS = [
     ("collect", "Collection and detection", [
         "whids", "identity", "tap", "trace", "sigma", "canary", "memory", "fim",
         "deep", "observe", "chain", "coverage", "store", "watch", "notify",
-        "query", "tree", "summarize", "detect", "swarm", "edge",
+        "query", "tree", "summarize", "detect", "swarm", "edge", "zeroday",
     ]),
     ("respond", "Response and prevention", [
         "actuate", "playbook", "enforce", "protect", "prevent", "intercept",
@@ -3901,6 +3901,102 @@ _add("plugin undo", _c(
     see_also=["plugin act"],
 ))
 
+
+_add("zeroday", _c(
+    "lake-less zero-day evidence ladder",
+    """Combine bounded causal novelty, profile surprise, memory proof,
+deception bait, cross-host behavioural vaccines and agent intent signals.
+Every component is local and fixed-size; nothing is shipped as raw events.
+Novelty alone is capped below high conviction and needs corroboration.""",
+    [
+        ("Learn a baseline", "plasma zeroday baseline --events events.jsonl --root C:\\ProgramData\\Plasma"),
+        ("Score recent rows", "plasma zeroday scan --events events.jsonl --root C:\\ProgramData\\Plasma --deception"),
+        ("Analyst brief", "plasma zeroday brief --events events.jsonl --root C:\\ProgramData\\Plasma"),
+    ],
+    safety=LOCAL_WRITE,
+    notes=["The causal sketch stores behaviour shapes, not raw commands or addresses.",
+           "High conviction requires independent evidence or a risky motif."],
+    see_also=["zeroday scan", "zeroday bait", "memory scan", "estate"],
+))
+
+_add("zeroday baseline", _c(
+    "learn a bounded causal sketch",
+    "Read a bounded event tail and write a fixed-size Count-Min/Bloom/motif sketch.",
+    [("Baseline", "plasma zeroday baseline --events events.jsonl")],
+    safety=LOCAL_WRITE,
+    notes=["The sketch is capped at 512 atoms, 512 edges and 64 motifs."],
+))
+
+_add("zeroday status", _c(
+    "inspect the zero-day causal sketch",
+    "Report sketch size, integrity, motifs and last update.",
+    [("Status", "plasma zeroday status --root C:\\ProgramData\\Plasma")],
+    safety=READ_ONLY,
+))
+
+_add("zeroday scan", _c(
+    "score events with the zero-day evidence ladder",
+    "Compare recent rows against the saved causal sketch and combine independent proof signals into ranked findings.",
+    [("Scan with bait", "plasma zeroday scan --events events.jsonl --deception"),
+     ("Attach a memory scan", "plasma zeroday scan --events events.jsonl --memory-scan scan.json")],
+    safety=READ_ONLY,
+    notes=["Pure novelty is capped at 6.4; corroboration raises conviction."],
+))
+
+_add("zeroday brief", _c(
+    "deterministic zero-day analyst summary",
+    "Return the top candidate, hypotheses, likely next memory probe and a conservative recommendation.",
+    [("Brief", "plasma zeroday brief --events events.jsonl")],
+    safety=READ_ONLY,
+    notes=["The deterministic fallback is auditable; a local model may explain but never decides."],
+))
+
+_add("zeroday bait", _c(
+    "honey bait tripwires for unknown attacks",
+    "Deploy believable harmless bait files and match events against their markers, fake identities and names.",
+    [("Deploy", "plasma zeroday bait deploy --root C:\\ProgramData\\Plasma"),
+     ("Status", "plasma zeroday bait status"),
+     ("Match", "plasma zeroday bait scan --events events.jsonl")],
+    safety=LOCAL_WRITE,
+    notes=["Bait contains no working credentials, network callbacks or exploit code."],
+))
+
+_add("zeroday bait deploy", _c(
+    "deploy harmless honey files",
+    "Write bait files under the Plasma root and seal their names, markers and SHA-256 hashes in a manifest.",
+    [("Deploy", "plasma zeroday bait deploy --root C:\\ProgramData\\Plasma")],
+    safety=LOCAL_WRITE,
+))
+
+_add("zeroday bait status", _c(
+    "show the honey bait manifest",
+    "Read-only summary of deployed bait files and fake identities.",
+    [("Status", "plasma zeroday bait status")],
+    safety=READ_ONLY,
+))
+
+_add("zeroday bait scan", _c(
+    "match events against honey bait",
+    "Find events referencing bait filenames, random markers or fake identities.",
+    [("Scan", "plasma zeroday bait scan --events events.jsonl")],
+    safety=READ_ONLY,
+))
+
+_add("zeroday agent", _c(
+    "score agent intent and taint from the ledger",
+    "Detect source-to-sink taint and unfamiliar tool sequences in the existing hash-chained agent ledger.",
+    [("Analyse", "plasma zeroday agent --root C:\\ProgramData\\Plasma")],
+    safety=READ_ONLY,
+    notes=["Monitoring only: it never executes or blocks a tool call."],
+))
+
+_add("zeroday vaccines", _c(
+    "find shared behaviour fingerprints in an estate ledger",
+    "Report fingerprints repeated on two or more hosts; only hashes and bands are stored, never raw events.",
+    [("Check", "plasma zeroday vaccines --estate estate.json")],
+    safety=READ_ONLY,
+    see_also=["estate findings"],
+))
 
 _add("estate", _c(
     "compact cross-host edge ledgers and estate-wide correlation",

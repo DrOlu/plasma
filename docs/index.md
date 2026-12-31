@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.38.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.39.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.38.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.39.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1329 tests</span>
+<span class="raft-badge">1346 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -178,6 +178,12 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 1.39.0
+
+- **Zero-day evidence ladder.** New bounded causal sketch (fixed-size Count-Min/Bloom/motif state, SHA-256 sealed `zeroday-state.json`), surprise scoring, generic write→exec/credential/persistence motifs, score-gated memory proof, harmless honey bait, cross-host LSH behavioural vaccines in the estate ledger, strict edge URL-shape anomaly, agent source→sink taint monitoring and a deterministic analyst brief with optional advisory local-model explanation.
+- **No self-poisoning.** `plasma zeroday baseline` learns explicitly; `watch once` scores only when a baseline exists and dedupes candidates. Cold baselines cap novelty at 4.0, pure novelty caps at 6.4, and high conviction requires independent proof.
+- **Tests.** 1346 collected, 1325 passed, 21 skipped; ruff clean; bandit 0 medium/high. 300 served commands.
 
 ## What's new in 1.38.0
 

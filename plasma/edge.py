@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import math
 import re
 import time
 from collections import Counter, defaultdict
@@ -732,8 +733,145 @@ def probe_findings(rows: list[dict],
                            f"{int(window_minutes)} min — tooling signature"),
             })
     findings.sort(key=lambda item: (-item["score"], item["type"], item["key"]))
+    findings.extend(shape_findings(rows, window_minutes=window_minutes))
     return findings[:50]
 
+
+
+def _shape_entropy(text: str) -> float:
+    if not text:
+        return 0.0
+    counts = Counter(text)
+    total = len(text)
+    return -sum((count / total) * math.log2(count / total)
+                for count in counts.values())
+
+
+def _path_shape(path: str) -> dict:
+    """Normalise one request path into a template plus shape features."""
+    raw = str(path or "")
+    base, _, query = raw.partition("?")
+    segments = []
+    for part in base.split("/"):
+        if not part:
+            continue
+        token = part.lower()
+        if re.fullmatch(r"\d+", token):
+            token = "<n>"
+        elif re.fullmatch(r"[0-9a-f]{8,}", token):
+            token = "<hex>"
+        elif re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                token):
+            token = "<uuid>"
+        elif len(token) > 48:
+            token = token[:24] + "…" + token[-12:]
+        segments.append(token)
+    params = 0
+    if query:
+        params = sum(1 for part in query.split("&") if part)
+    template = "/" + "/".join(segments[:8])
+    entropy = _shape_entropy(base)
+    return {
+        "template": template[:160],
+        "entropy": round(entropy, 2),
+        "length": len(base),
+        "depth": len(segments),
+        "params": params,
+    }
+
+
+def _shape_is_novel(shape: dict) -> bool:
+    """A cautious flag for requests that do not resemble normal URL shapes."""
+    votes = [
+        shape["entropy"] >= 4.1,
+        shape["length"] >= 140,
+        shape["depth"] >= 7,
+        shape["params"] >= 6,
+    ]
+    return sum(votes) >= 2 or (shape["entropy"] >= 4.6 and
+                               shape["length"] >= 80)
+
+
+def shape_findings(rows: list[dict],
+                   window_minutes: int = DEFAULT_WINDOW_MINUTES) -> list[dict]:
+    """Detect unknown exploit-shaped requests by URL shape, not signature.
+
+    A template seen once across the whole window is considered novel.  A
+    source must produce several distinct novel, high-entropy shapes, with a
+    strong error ratio, before a finding is emitted.  This is deliberately
+    stricter than a single weird URL so normal crawlers and typos stay quiet.
+    """
+    from .swarm import _peak_window
+
+    entries = _http_entries(rows)
+    if not entries:
+        return []
+    window_s = max(1, int(window_minutes)) * 60
+    template_counts: Counter = Counter()
+    shaped = []
+    for stamp, row in entries:
+        shape = _path_shape(str(row.get("path") or ""))
+        template_counts[shape["template"]] += 1
+        shaped.append((stamp, row, shape))
+    suspicious_by_src: dict[str, list] = {}
+    for stamp, row, shape in shaped:
+        src = str(row.get("src_ip") or "").strip()
+        if not src:
+            continue
+        status = int(row.get("status") or 0)
+        novel = template_counts.get(shape["template"], 0) <= 1
+        errors = 400 <= status <= 499 or 500 <= status <= 599
+        if novel and _shape_is_novel(shape) and (errors or 200 <= status < 300):
+            suspicious_by_src.setdefault(src, []).append((stamp, row, shape))
+    findings = []
+    for src, items in suspicious_by_src.items():
+        if len(items) < 5:
+            continue
+        peak_items = [(item[0], item[1], item[2]["template"])
+                      for item in items]
+        peak = _peak_window(peak_items, window_s,
+                            lambda item: item[2],
+                            min_distinct=4, min_count=5)
+        if peak.distinct < 4 or peak.count < 5:
+            continue
+        errors = sum(1 for _s, row, _shape in items
+                     if 400 <= int(row.get("status") or 0) <= 599)
+        error_ratio = errors / max(1, len(items))
+        if error_ratio < 0.6:
+            continue
+        high_shape = sum(1 for _s, _row, shape in items
+                         if shape["entropy"] >= 4.5 or shape["length"] >= 160)
+        if high_shape < 2:
+            continue
+        features = sorted({
+            feature for _s, _row, shape in items for feature in (
+                "high_entropy" if shape["entropy"] >= 4.1 else "",
+                "long_path" if shape["length"] >= 140 else "",
+                "deep_path" if shape["depth"] >= 7 else "",
+                "many_params" if shape["params"] >= 6 else "",
+            ) if feature
+        })
+        row = peak.peak_row or {}
+        findings.append({
+            "type": "edge_shape_anomaly",
+            "key": f"shape:{src}",
+            "score": 8 if peak.count >= 10 else 7,
+            "src_ip": src,
+            "source": src,
+            "requests": peak.count,
+            "distinct_shapes": peak.distinct,
+            "features": features,
+            "paths": [item[2] for item in peak_items[:3]],
+            "window_minutes": int(window_minutes),
+            "from": _iso(peak.t0),
+            "to": _iso(peak.t1),
+            "user_agent": row.get("user_agent"),
+            "detail": (f"{src} sent {peak.count} requests across "
+                       f"{peak.distinct} novel URL shapes ({', '.join(features)}) "
+                       "— possible unknown exploit or parser attack"),
+        })
+    return findings
 
 
 def _norm_path(value: str) -> str:

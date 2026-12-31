@@ -3922,6 +3922,146 @@ def cmd_selfprotect_undo(args) -> int:
     return 0 if res.get("ok") else 2
 
 
+def _zeroday_rows(args):
+    from .query import _load_rows
+    if not Path(args.events).exists():
+        raise FileNotFoundError(f"events store not found: {args.events}")
+    return _load_rows(args.events, max_rows=getattr(args, "max_rows", 5000))
+
+
+def _zeroday_profile(args):
+    path = getattr(args, "profile", None)
+    if not path:
+        return None
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _zeroday_memory(args):
+    path = getattr(args, "memory_scan", None)
+    if not path:
+        return None
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def cmd_zeroday_baseline(args) -> int:
+    from . import zeroday
+    try:
+        rows = _zeroday_rows(args)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    res = zeroday.build_baseline(rows, root=args.root)
+    res["events"] = str(args.events)
+    _emit(res)
+    return 0
+
+
+def cmd_zeroday_status(args) -> int:
+    from . import zeroday
+    sketch = zeroday.load_sketch(args.root)
+    _emit({
+        "ok": True,
+        "schema": sketch.schema,
+        "verified": sketch.verify(),
+        "total": sketch.total,
+        "atoms": len(sketch.atoms),
+        "motifs": sketch.motifs,
+        "edges": len(sketch.edges),
+        "pending_writes": len(sketch.pending_writes),
+        "updated_at": sketch.updated_at,
+    })
+    return 0
+
+
+def cmd_zeroday_scan(args) -> int:
+    from . import honey, zeroday
+    try:
+        rows = _zeroday_rows(args)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    sketch = zeroday.load_sketch(args.root)
+    hits = honey.scan_rows(rows, root=args.root) if getattr(
+        args, "deception", False) else None
+    res = zeroday.evidence_ladder(
+        rows, sketch, profile_data=_zeroday_profile(args),
+        memory_scan=_zeroday_memory(args), deception_hits=hits,
+        limit=args.limit)
+    res["brief"] = zeroday.analyst_brief(res["findings"])
+    res["deception_hits"] = len(hits or [])
+    _emit(res)
+    return 0
+
+
+def cmd_zeroday_brief(args) -> int:
+    from . import zeroday
+    args.deception = True
+    # Brief is the same bounded analysis with only the summary returned.
+    try:
+        rows = _zeroday_rows(args)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    sketch = zeroday.load_sketch(args.root)
+    res = zeroday.evidence_ladder(
+        rows, sketch, profile_data=_zeroday_profile(args),
+        memory_scan=_zeroday_memory(args), limit=args.limit)
+    _emit(zeroday.analyst_brief(res["findings"]))
+    return 0
+
+
+def cmd_zeroday_bait_deploy(args) -> int:
+    from . import honey
+    res = honey.deploy(args.root, directory=args.directory)
+    _emit(res)
+    return 0
+
+
+def cmd_zeroday_bait_status(args) -> int:
+    from . import honey
+    _emit(honey.status(args.root))
+    return 0
+
+
+def cmd_zeroday_bait_scan(args) -> int:
+    from . import honey
+    try:
+        rows = _zeroday_rows(args)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    hits = honey.scan_rows(rows, root=args.root)
+    _emit({"ok": True, "hits": len(hits), "findings": hits[:args.limit]})
+    return 0
+
+
+def cmd_zeroday_agent(args) -> int:
+    from . import agentguard
+    _emit(agentguard.analyze(args.root))
+    return 0
+
+
+def cmd_zeroday_vaccines(args) -> int:
+    from . import vaccine
+    try:
+        estate_doc = json.loads(Path(args.estate).read_text(
+            encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    merged = estate_doc.get("vaccines") or {}
+    findings = vaccine.findings(estate_doc)
+    _emit({"ok": True, "fingerprints": len(merged),
+           "findings": findings, "count": len(findings)})
+    return 0
+
+
 def cmd_swarm_scan(args) -> int:
     if not Path(args.events).exists():
         _emit({"ok": False, "error": f"events store not found: {args.events}"})
@@ -5914,6 +6054,61 @@ def build_parser() -> argparse.ArgumentParser:
     spun.add_argument("--apply", action="store_true")
     spun.add_argument("--reason", default="")
     spun.set_defaults(func=cmd_selfprotect_undo)
+
+    zd = sub.add_parser(
+        "zeroday",
+        help="lake-less zero-day evidence: causal sketch, surprise, memory proof, bait, vaccines and agent intent")
+    zds = zd.add_subparsers(dest="zeroday_action", required=True)
+    _zd_root = "C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma"
+    _zd_events = ("C:\\ProgramData\\Plasma\\data\\events.jsonl"
+                  if os.name == "nt" else ".plasma/data/events.jsonl")
+    zdb = zds.add_parser("baseline", help="learn a bounded causal sketch from rows")
+    zdb.add_argument("--events", default=_zd_events)
+    zdb.add_argument("--root", default=_zd_root)
+    zdb.add_argument("--max-rows", type=int, default=5000)
+    zdb.set_defaults(func=cmd_zeroday_baseline)
+    zdst = zds.add_parser("status", help="show the saved causal sketch summary")
+    zdst.add_argument("--root", default=_zd_root)
+    zdst.set_defaults(func=cmd_zeroday_status)
+    zdsc = zds.add_parser("scan", help="score recent rows against the saved sketch")
+    zdsc.add_argument("--events", default=_zd_events)
+    zdsc.add_argument("--root", default=_zd_root)
+    zdsc.add_argument("--profile", default=None)
+    zdsc.add_argument("--memory-scan", default=None)
+    zdsc.add_argument("--deception", action="store_true",
+                      help="include honey bait hits")
+    zdsc.add_argument("--max-rows", type=int, default=5000)
+    zdsc.add_argument("--limit", type=int, default=50)
+    zdsc.set_defaults(func=cmd_zeroday_scan)
+    zdbr = zds.add_parser("brief", help="deterministic analyst summary of candidates")
+    zdbr.add_argument("--events", default=_zd_events)
+    zdbr.add_argument("--root", default=_zd_root)
+    zdbr.add_argument("--profile", default=None)
+    zdbr.add_argument("--memory-scan", default=None)
+    zdbr.add_argument("--max-rows", type=int, default=5000)
+    zdbr.add_argument("--limit", type=int, default=50)
+    zdbr.set_defaults(func=cmd_zeroday_brief)
+    zdbait = zds.add_parser("bait", help="deploy, inspect or match honey bait")
+    zdbait_s = zdbait.add_subparsers(dest="bait_action", required=True)
+    zdbd = zdbait_s.add_parser("deploy", help="write harmless bait files")
+    zdbd.add_argument("--root", default=_zd_root)
+    zdbd.add_argument("--directory", default=None)
+    zdbd.set_defaults(func=cmd_zeroday_bait_deploy)
+    zdbs = zdbait_s.add_parser("status", help="show honey bait manifest")
+    zdbs.add_argument("--root", default=_zd_root)
+    zdbs.set_defaults(func=cmd_zeroday_bait_status)
+    zdbm = zdbait_s.add_parser("scan", help="match events against honey bait")
+    zdbm.add_argument("--events", default=_zd_events)
+    zdbm.add_argument("--root", default=_zd_root)
+    zdbm.add_argument("--max-rows", type=int, default=5000)
+    zdbm.add_argument("--limit", type=int, default=50)
+    zdbm.set_defaults(func=cmd_zeroday_bait_scan)
+    zdag = zds.add_parser("agent", help="score agent tool-call intent/taint from the ledger")
+    zdag.add_argument("--root", default=_zd_root)
+    zdag.set_defaults(func=cmd_zeroday_agent)
+    zdvac = zds.add_parser("vaccines", help="find shared behaviour fingerprints in an estate ledger")
+    zdvac.add_argument("--estate", default="estate.json")
+    zdvac.set_defaults(func=cmd_zeroday_vaccines)
 
     aud = sub.add_parser("audit", help="agent activity audit (serve + ledger), filterable by session")
     aud.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")

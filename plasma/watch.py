@@ -303,6 +303,14 @@ def sweep(root, since_alerts: int = 25, drift_question: str = "attest",
         findings.append({"type": "swarm_scan_error", "score": 5,
                          "detail": str(exc)[:160]})
 
+    # 4c. lake-less zero-day evidence ladder and honey bait.  Runs only
+    # after the operator has learned a bounded causal baseline.
+    try:
+        findings.extend(_zeroday_findings(root, seed_rows=tail_rows))
+    except Exception as exc:  # noqa: BLE001 — collector failures are data
+        findings.append({"type": "zeroday_scan_error", "score": 5,
+                         "detail": str(exc)[:160]})
+
     # 5. canary files — decoys whose only purpose is to be touched.
     #    A missing or modified canary is impact detection (T1486), score 10.
     try:
@@ -586,6 +594,54 @@ def _swarm_findings(root, seed_rows=None) -> list[dict]:
             new_state = dict(list(new_state.items())[-MAX_SWARM_STATE:])
         try:
             state_path.write_text(json.dumps(new_state, sort_keys=True) + "\n",
+                                  encoding="utf-8")
+        except OSError:
+            pass
+    return out
+
+
+def _zeroday_findings(root, seed_rows=None) -> list[dict]:
+    """Evaluate the zero-day ladder when a causal baseline exists."""
+    from . import honey, zeroday
+    from .query import _load_rows
+
+    sketch = zeroday.load_sketch(root)
+    if sketch.total <= 0:
+        return []
+    store = _events_path(root)
+    rows = seed_rows if seed_rows is not None else _load_rows(
+        store, max_rows=zeroday.DEFAULT_MAX_ROWS)
+    deception = honey.scan_rows(rows, root=root)
+    ladder = zeroday.evidence_ladder(
+        rows, sketch, deception_hits=deception, limit=25)
+    state_path = Path(root) / "zeroday-watch-state.json"
+    state = {}
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8-sig"))
+        if isinstance(raw, dict):
+            state = raw
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass
+    out = []
+    for item in ladder.get("findings") or []:
+        sig = f"{item.get('score')}:{','.join(item.get('motifs') or [])}"
+        if state.get(item.get("key")) == sig:
+            continue
+        state[item["key"]] = sig
+        out.append({
+            "type": "zeroday_chain",
+            "score": item.get("score"),
+            "key": item.get("key"),
+            "pid": item.get("pid"),
+            "process": item.get("image"),
+            "detail": (f"zero-day candidate score {item.get('score')} for "
+                       f"{item.get('image') or 'unknown'}: "
+                       f"{', '.join(item.get('motifs') or []) or 'behavioural novelty'}")[:200],
+        })
+    if out:
+        try:
+            trimmed = dict(list(state.items())[-500:])
+            state_path.write_text(json.dumps(trimmed, sort_keys=True) + "\n",
                                   encoding="utf-8")
         except OSError:
             pass

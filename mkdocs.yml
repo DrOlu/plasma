@@ -47,6 +47,7 @@ nav:
       - Sensors: sensors.md
       - Detection: detection.md
       - Profiles and anomaly scores: profile-anomaly.md
+      - Zero-day evidence ladder: zero-day.md
       - Swarm defence: swarm-defense.md
       - Plugins: plugin-api.md
       - File integrity (FIM): fim.md

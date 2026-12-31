@@ -310,7 +310,14 @@ def evaluate_agent_call(root, tool: str, args: dict, context: dict) -> dict:
         "host": context.get("host"), "tenant": context.get("tenant"),
         "user": context.get("agent"),
     }
-    return decide(rules, event)
+    decision = decide(rules, event)
+    try:
+        from . import agentguard, ledger
+        decision["intent"] = agentguard.assess_call(
+            ledger.read(root), tool, context)
+    except Exception:  # noqa: BLE001 - interception must still work
+        decision["intent"] = None
+    return decision
 
 
 # ---------------------------------------------------------------------------

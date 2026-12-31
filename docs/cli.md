@@ -36,6 +36,23 @@ apply workflow. With a topic, prints the same detailed page as
 `plasma <topic> --help`. `--json` returns the catalog, or one command when a
 topic is supplied. An unknown topic exits 1 with a structured error.
 
+## Zero-day evidence ladder
+
+```text
+plasma zeroday baseline --events PATH [--root DIR]
+plasma zeroday status [--root DIR]
+plasma zeroday scan --events PATH [--profile FILE] [--memory-scan FILE] [--deception]
+plasma zeroday brief --events PATH [--profile FILE] [--memory-scan FILE]
+plasma zeroday bait deploy|status|scan
+plasma zeroday agent [--root DIR]
+plasma zeroday vaccines --estate estate.json
+```
+
+Every component is bounded and local: the causal sketch stores behaviour
+shapes, never raw commands or addresses; the estate vaccine carries only
+64-bit SimHash/band fingerprints and counts. See [Zero-day evidence
+ladder](zero-day.md) and `plasma help zeroday`.
+
 ## Plugins, ingest and export
 
 ```text

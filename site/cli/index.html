@@ -927,6 +927,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../zero-day/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Zero-day evidence ladder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../swarm-defense/" class="md-nav__link">
         
   
@@ -1757,6 +1785,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#zero-day-evidence-ladder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Zero-day evidence ladder
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plugins-ingest-and-export" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2342,6 +2381,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#zero-day-evidence-ladder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Zero-day evidence ladder
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plugins-ingest-and-export" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2819,6 +2869,19 @@ is included in <code>GET /v1/commands</code> on the HTTP API; an agent can also 
 apply workflow. With a topic, prints the same detailed page as
 <code>plasma &lt;topic&gt; --help</code>. <code>--json</code> returns the catalog, or one command when a
 topic is supplied. An unknown topic exits 1 with a structured error.</p>
+<h2 id="zero-day-evidence-ladder">Zero-day evidence ladder<a class="headerlink" href="#zero-day-evidence-ladder" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>plasma zeroday baseline --events PATH [--root DIR]
+plasma zeroday status [--root DIR]
+plasma zeroday scan --events PATH [--profile FILE] [--memory-scan FILE] [--deception]
+plasma zeroday brief --events PATH [--profile FILE] [--memory-scan FILE]
+plasma zeroday bait deploy|status|scan
+plasma zeroday agent [--root DIR]
+plasma zeroday vaccines --estate estate.json
+</code></pre></div>
+<p>Every component is bounded and local: the causal sketch stores behaviour
+shapes, never raw commands or addresses; the estate vaccine carries only
+64-bit SimHash/band fingerprints and counts. See <a href="../zero-day/">Zero-day evidence
+ladder</a> and <code>plasma help zeroday</code>.</p>
 <h2 id="plugins-ingest-and-export">Plugins, ingest and export<a class="headerlink" href="#plugins-ingest-and-export" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>plasma plugin list|install|verify|remove|enable|disable
 plasma plugin run &lt;name&gt; [--events PATH] [--max-events N] [--timeout S]

@@ -402,6 +402,9 @@ def build(events_path, host: str | None = None, role: str = "member",
             },
         },
     }
+    from . import vaccine as vaccine_mod
+    ledger["vaccines"] = vaccine_mod.build(
+        rows, str(host or socket.gethostname()), window)
     ledger = sign_ledger(ledger)
     blob = len(json.dumps(ledger, separators=(",", ":")))
     if blob > MAX_LEDGER_BYTES:
@@ -720,6 +723,9 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
             break
         shared_hashes[key] = sorted(seen_on)
         pairs += len(shared_hashes[key])
+    from . import vaccine as vaccine_mod
+    vaccine_blocks = [ledger.get("vaccines") for ledger in by_host.values()
+                      if isinstance(ledger.get("vaccines"), dict)]
     estate = {
         "schema": SCHEMA,
         "kind": "estate-edge-ledger",
@@ -741,6 +747,7 @@ def merge(ledgers: list[dict], max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
         "edge": _merged_edge(edge_requests, edge_errors, edge_sources),
         "failure_decay": _merged_failure_decay(decay_users, decay_sources),
         "successes": _merged_successes(success_total, success_sources),
+        "vaccines": vaccine_mod.merge(vaccine_blocks),
     }
     return sign_ledger(estate)
 
@@ -1078,6 +1085,8 @@ def findings(estate: dict, threshold: int = DEFAULT_THRESHOLD,
                                     max_identity_age_minutes))
     from . import swarm as swarm_mod
     found.extend(swarm_mod.estate_findings(estate))
+    from . import vaccine as vaccine_mod
+    found.extend(vaccine_mod.findings(estate))
     if baseline:
         old_edges = _baseline_edges(baseline)
         new_edges = []
