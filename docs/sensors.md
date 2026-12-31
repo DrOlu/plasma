@@ -113,6 +113,8 @@ plasma tap run --providers gap --for 10s --max-matches 500
 plasma tap run --providers kernel --for 60s --events data\events.jsonl
 plasma tap etwti                                  # honest ELAM/PPL eligibility report
 plasma tap etwti --probe --for 2s                 # bounded ETW-TI probe
+plasma tap etwti --verify-broker broker.exe       # Authenticode/EKU/SHA-256 check
+plasma tap etwti --ingest broker.jsonl --events events.jsonl   # ingest PPL broker rows
 ```
 
 **Gap providers** (`gap`): PowerShell (4104 script blocks), WMI activity, DNS
@@ -121,13 +123,19 @@ client, .NET runtime, Schannel, and the Security-Auditing alias.
 **Kernel providers** (`kernel`, elevated user-mode, no driver):
 `Microsoft-Windows-Kernel-Process` (process start/stop, image load/unload),
 `Kernel-Registry` (write keywords only: Set/Delete value, Create/Delete key)
-and `Kernel-File` (create/delete-path keywords only). Keyword masks are
-narrowed in the tap so thread/read/query firehoses never reach the callback.
+and `Kernel-File` (Create 0x80, DeletePath 0x400 and CreateNewFile 0x1000 —
+mask `0x1480`). Keyword masks are narrowed in the tap so thread/read/query
+firehoses never reach the callback. `kf-create-public` and
+`kf-create-startup` match `CreateNewFile` (event 30) rather than event 12,
+which also fires when a file is opened.
 `Microsoft-Windows-Kernel-Network` (per-process TCP connect/transfer) is an
 explicit opt-in alias (`--providers kernel-network`): on Windows Server 2022
-a user trace delivered zero events even with all keywords, so it is not in
-the default `kernel` group; the summary's per-provider `provider_events`
-counts show any enabled provider that stayed silent. Kernel matches normalise
+a user trace delivered zero events even with all keywords; a follow-up
+classic kernel-trace experiment (SystemIoProvider network keyword `0x200`)
+delivered only ETW EventTrace/EventTraceConfig meta events, so the
+experimental path was removed and network stays out of the default `kernel`
+group. The summary's per-provider `provider_events` counts show any enabled
+provider that stayed silent. Kernel matches normalise
 to `kind=process|image_load|network|registry|file` PlasmaEvents (pid, ppid,
 image, dest_ip, dest_port, registry_path, file_path) while gap matches stay
 `kind=alert`. Calibration notes (Server 2022, verified live): `Kernel-Registry`
@@ -142,7 +150,10 @@ Public/Downloads are alerted.
 **Rules.** Rules are case-insensitive substring matches on a named field
 (`event_id = 0` means "any"), `field=""` matches the event name, `field="*"`
 searches every parsed field, and a field prefixed with `=` matches the value
-exactly (`=dport|4444`, `=ValueName|ImagePath`). The tap keeps the
+exactly (`=dport|4444`, `=ValueName|ImagePath`). An optional 8th pipe field
+(`exclude`) lists `;`-separated substrings that suppress a match;
+`kp-process-from-temp` and `kp-process-from-appdata-temp` exclude `\_MEI`
+(PyInstaller self-process FPs). The tap keeps the
 highest-severity matching rule per event and buffers up to `--max-matches`
 matches in memory in priority order (a storm keeps critical/high matches
 rather than the first arrivals); only matched records are written. Notable
@@ -162,7 +173,13 @@ consumer, which Plasma does not ship: `plasma tap etwti` reports provider
 presence, account elevation, the process protection level read through
 `NtQueryInformationProcess(ProcessProtectionInformation)` and whether the
 running process is eligible (antimalware-light/protected). `--probe` opens a
-bounded ETW-TI window and reports the sidecar's honest result. Use
+bounded ETW-TI window and reports the sidecar's honest result.
+For organisations that already run an ELAM-signed PPL broker,
+`--verify-broker PATH` inspects its SHA-256, Authenticode status, signer and
+EKU OIDs (ELAM-EKU candidate flag; exit 2 when signature is known but not
+valid) and `--ingest JSONL --events FILE` validates/normalises tap-format
+ETW-TI match rows (other providers and malformed rows rejected, content
+dedupe, calling/target/thread ids kept in the alert description). Use
 `--providers kernel` for driverless kernel-sourced telemetry now.
 
 Tap exit codes are meaningful: `3` means the session could not be started

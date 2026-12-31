@@ -40,6 +40,17 @@ Rules enforced by code, not documentation:
   structured recipe; actions that cannot be undone are marked
   `undoable: false` and the CLI says so.
 
+## Edge automation and self-protection
+
+`plasma edge blocklist push` closes the loop from an expiring blocklist
+entry to the enforcement point: nginx, ModSecurity, HAProxy file or live
+runtime map, IIS, Windows Firewall, CrowdSec CSV or direct LAPI, Cloudflare
+Lists and AWS WAFv2 IPSet. Dry-run by default, backup/test/reload rollback
+for file targets, read-only verification, restore, kill-switch gate and
+journal; secrets stay in env/file and are never journaled. `plasma
+selfprotect status|apply|undo` hardens the state root and baselines the
+binary (see [Security model](security-model.md)).
+
 ## Actions
 
 | Action | Target | What it does | Undo |

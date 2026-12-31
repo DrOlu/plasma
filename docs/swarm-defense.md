@@ -331,8 +331,9 @@ remain excluded; the live WS1/WS2 stores stayed clean.
 - **Kernel manifest providers.** `plasma tap run --providers kernel` (or
   `kernel-process,kernel-registry,kernel-file`) consumes
   Microsoft-Windows-Kernel-Process (0x50: process + image), Kernel-Registry
-  (0x5300: Set/Delete value + Create/Delete key only) and Kernel-File (0x480:
-  Create + DeletePath only) from an elevated user-mode trace session. No
+  (0x5300: Set/Delete value + Create/Delete key only) and Kernel-File (0x480
+  at 1.37; 0x1480 with CreateNewFile from 1.38.0) from an elevated user-mode
+  trace session. No
   kernel driver is installed. `kernel-network` (0x30: IPv4/IPv6 TCP
   connect/transfer) stays an explicit opt-in alias: calibrated on Server
   2022, a user trace delivered zero events even with all keywords, so it is
@@ -439,3 +440,75 @@ plasma edge blocklist restore --target edge-nginx --apply
   with fail-closed config and allowlist lifting, job/inbox/token/autoupdate
   state fixes, `flock` token check, tolerant ISO parsing, and RE2-incompatible
   regex detection in `detect validate`.
+
+## 1.38.0 — kernel calibration, API edge targets, adversary validation, tamper protection
+
+### Detection calibration: zero-FP kernel baseline
+
+- **Kernel-File CreateNewFile.** `Kernel-File` now subscribes `0x1000`
+  (`0x1480` total); `kf-create-public` and `kf-create-startup` match event 30
+  (`CreateNewFile`) instead of event 12, which also fires on file opens. The
+  25-second WS1 baseline fell from 13 `kf-create-public` false matches to 0.
+- **Rule excludes.** Rules accept an optional 8th pipe field (`exclude`,
+  `;`-separated substrings) / JSON `exclude` list. `kp-process-from-temp`
+  and `kp-process-from-appdata-temp` exclude `\_MEI`, removing PyInstaller
+  self-process false positives. Live baselines: WS1 25 s (1,383 kernel
+  events) → **0 matches**; WS2 15 s (3,487 events) → **0 matches**.
+- **ETW-TI broker.** `plasma tap etwti --verify-broker PATH` reports
+  SHA-256, Authenticode status, signer, EKU OIDs and ELAM-EKU candidacy
+  (exit 2 when signature is known but invalid). `--ingest JSONL --events
+  FILE` validates tap-format ETW-TI match rows from an external ELAM/PPL
+  broker, rejects other providers/malformed rows, keeps calling/target/thread
+  ids and dedupes into the event store. Live WS1 ingest verified.
+- **Kernel-Network.** Still explicit opt-in and silent on Server 2022. A
+  classic kernel-trace experiment (SystemIoProvider network keyword `0x200`,
+  `EVENT_TRACE_FLAG_NETWORK_TCPIP`) delivered only ETW EventTrace/Config meta
+  events on build 20348; the experimental code was removed. `provider_events`
+  reports 0 honestly.
+
+### Response breadth: L7/WAF and direct APIs
+
+New `blocklist.targets` types (plus existing nginx/HAProxy/CrowdSec/IIS/
+Windows Firewall): **`modsecurity`** (chunked `@ipMatch` SecRule file with
+backup/test/reload rollback), **`haproxy_runtime`** (HAProxy Runtime API Unix
+socket `show map`/`add map`/`del map`; exact IPs, CIDR entries reported
+skipped, unmanaged entries preserved), **`crowdsec_lapi`** (`POST /v1/alerts`,
+`GET /v1/decisions?ip=`, `DELETE /v1/decisions/{id}` with scenario filter),
+**`cloudflare`** (Lists API pagination, comment-prefix managed sync/create/
+delete) and **`aws_waf`** (WAFv2 GetIPSet/UpdateIPSet, pure-Python SigV4
+cross-checked against botocore, optimistic-lock retry, CIDR normalisation).
+Dry-run is state-only and secret-free; verify is read-only drift; restore
+puts the previous applied state back; kill switch gates apply; secrets from
+fields/`*_file`/env (`PLASMA_CROWDSEC_API_KEY`,
+`PLASMA_CLOUDFLARE_API_TOKEN`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`)
+are scrubbed from errors/state/journals. New exports: `modsecurity`,
+`cloudflare`, `aws_waf`. Live WS1: ModSecurity push → verify in_sync →
+remove/push diff → restore backup.
+
+### Adversary validation and soak
+
+`plasma eval adversary` stages 10 uniquely tagged `PlasmaAdversary-<run_id>`
+reversible techniques, cleans them, and scores captured tap matches against
+expected rules and a baseline. Live WS1 & WS2: baseline **0 FP**; **8/10**
+techniques detected (9 kernel rules hit: `kp-process-from-temp`,
+`kp-process-from-public`, `kp-image-load-public`, `kf-create-public`,
+`kf-create-startup`, `kr-run-key-create`, `kr-ifeo-create`,
+`kr-winlogon-create`, `kr-service-imagepath`), **0 unexpected rules**; the two
+network techniques are the documented Kernel-Network gap on Server 2022.
+`plasma eval soak` generates a deterministic store and runs bounded-tail
+read/detect/window rounds: live WS1 100,000 events (26.42 MB), 52k events/s
+generation, max round 2.88 s, 5,000-row load/window caps, 29.02 MB peak.
+
+### Tamper protection
+
+`plasma selfprotect status|apply|undo` restricts the state root and bounded
+contents to SYSTEM/Administrators on Windows via SIDs (inheritance disabled,
+DirectorySecurity/FileSecurity, saved SDDL backup, DACL-only restore with
+icacls reset fallback) and to 0700/0600 on POSIX; `apply` records a binary
+SHA-256 baseline, `status` detects hash drift and reports Authenticode status
+honestly (self-signed untrusted root shows `UnknownError`). Dry-run by
+default, journaled (`selfprotect-journal.jsonl`), state in
+`selfprotect-state.json`. Live WS1 apply/undo verified: hardened ACL showed
+only SYSTEM/Administrators, undo restored the exact original inherited ACL.
+`posture` adds `tamper_protection`; `state machines` adds `self_protect`
+(24 machines including persisted update); `state audit` checks the state file.

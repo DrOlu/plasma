@@ -1874,6 +1874,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#selfprotect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        selfprotect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#deep" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2448,6 +2459,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#selfprotect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        selfprotect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#deep" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2922,6 +2944,8 @@ chased. Scripts emit <code>tid</code> for estate portability.</p>
 plasma tap selftest [--rules FILE] [--tap-exe PATH]
 plasma tap run [--providers LIST] [--for DURATION] [--max-matches N] [--out-dir DIR] [--events FILE]
 plasma tap etwti [--probe] [--for DURATION] [--events FILE]
+plasma tap etwti --verify-broker PATH
+plasma tap etwti --ingest JSONL --events FILE [--max-rows N]
 plasma tap collect --matches FILE --events FILE [--host H]
 </code></pre></div>
 <p>Bounded live ETW window. <code>--providers</code> accepts a comma list or group:
@@ -2933,7 +2957,16 @@ session (no driver) with narrowed keywords; matches normalise to process /
 image_load / network / registry / file events. Exit 3 = the session could
 not start (no admin rights, or ETW-TI gated without an ELAM/PPL consumer).
 <code>tap etwti</code> is a read-only eligibility report (provider present, admin,
-process protection level, eligible); <code>--probe</code> opens a bounded ETW-TI trace.</p>
+process protection level, eligible); <code>--probe</code> opens a bounded ETW-TI trace.
+<code>--verify-broker PATH</code> checks a candidate ELAM/PPL broker executable
+(SHA-256, Authenticode, signer/EKU, ELAM-EKU candidacy; exit 2 when signed
+state is known but not valid). <code>--ingest JSONL --events FILE</code> validates and
+normalises tap-format ETW-TI match rows written by an external PPL broker
+(other providers/malformed rows rejected, content dedupe). Rule files accept
+an optional 8th <code>exclude</code> field (<code>;</code>-separated substrings) to suppress known
+benign paths such as <code>\_MEI</code>; Kernel-File rules match CreateNewFile (event 30)
+because event 12 also fires on opens. <code>kernel-network</code> remains opt-in and
+silent on Server 2022 user/classic traces (only ETW meta events were delivered).</p>
 <h3 id="state">state<a class="headerlink" href="#state" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma state machines
 plasma state audit [--root PATH]
@@ -2942,9 +2975,24 @@ plasma state audit [--root PATH]
 states, initial/terminal states, transitions). <code>audit</code> is read-only: it
 checks <code>state/update.json</code>, <code>enforce-journal.jsonl</code>, <code>blocklist.json</code>,
 <code>inbox.json</code>, <code>jobs/jobs.json</code>, <code>edge-follow-state.json</code>,
-<code>watch-heartbeat.json</code>, <code>edgepush-state.json</code> and <code>indicators.json</code> under
-<code>--root</code> for unknown states, malformed rows and a broken heartbeat digest
-chain; exit 2 when any issue is found.</p>
+<code>watch-heartbeat.json</code>, <code>edgepush-state.json</code>, <code>selfprotect-state.json</code> and
+<code>indicators.json</code> under <code>--root</code> for unknown states, malformed rows and a
+broken heartbeat digest chain; exit 2 when any issue is found.</p>
+<h3 id="selfprotect">selfprotect<a class="headerlink" href="#selfprotect" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>plasma selfprotect status [--root PATH] [--binary PATH]
+plasma selfprotect apply [--apply] [--root PATH] [--binary PATH] [--reason TEXT]
+plasma selfprotect undo [--apply] [--root PATH] [--reason TEXT]
+</code></pre></div>
+<p>Tamper protection for Plasma's own state root and binary. On Windows <code>apply</code>
+restricts the root and bounded contents to SYSTEM and BUILTIN\Administrators
+via SIDs (DirectorySecurity/FileSecurity, inheritance disabled), saving the
+previous SDDLs; <code>undo</code> restores the saved DACL (icacls <code>/reset</code> fallback).
+On POSIX it enforces 0700/0600. <code>apply</code> records the executable SHA-256
+baseline; <code>status</code> compares it, reports ACL non-admin writers and reads
+Authenticode status (self-signed untrusted roots show <code>UnknownError</code>).
+Dry-run by default, journaled in <code>selfprotect-journal.jsonl</code>, state in
+<code>selfprotect-state.json</code>. <code>posture</code> reports a <code>tamper_protection</code> control and
+<code>state machines</code> includes <code>self_protect</code>.</p>
 <h3 id="deep">deep<a class="headerlink" href="#deep" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma deep persistence [--json-out FILE] [--cap N]
 </code></pre></div>
@@ -2967,7 +3015,7 @@ plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--ma
 plasma edge scan --events FILE [--window N] [--max-rows N]
 plasma edge follow LOG [--root PATH] [--host H] [--fmt F] [--window N] [--trusted-proxy CIDR ...] [--loop --interval S] [--no-ingest]
 plasma edge blocklist list|add VALUE [--reason R] [--score N] [--ttl MIN]|remove VALUE|expire [--root PATH]
-plasma edge blocklist export [--format cidr|nginx|iis|haproxy|crowdsec|nftables|ipset|json] [--root PATH]
+plasma edge blocklist export [--format cidr|nginx|modsecurity|iis|haproxy|crowdsec|cloudflare|aws_waf|nftables|ipset|json] [--root PATH]
 plasma edge blocklist push [--target NAME[,NAME]] [--apply] [--reason TEXT] [--root PATH]
 plasma edge blocklist verify [--target NAME] [--root PATH]
 plasma edge blocklist restore --target NAME [--apply] [--root PATH]
@@ -2978,15 +3026,28 @@ plasma enforce expire [--apply] | enforce renew --id N [--minutes M]
 plasma enforce run ... [--indicators indicators.json --indicators-key PUB.pem]
 plasma estate sync ... [--sign-key PRIVATE.pem]
 plasma eval swarm [--name SCENARIO ...]
+plasma eval adversary [--run-id ID] [--techniques LIST] [--apply] [--clean]
+plasma eval adversary --score --matches FILE [--baseline FILE] [--techniques LIST]
+plasma eval soak [--events N] [--rounds N] [--seed N] [--keep-dir DIR]
 </code></pre></div>
 <p>Swarm-shaped behaviour for autonomous attack tools: host detectors read the
 bounded store tail; estate detectors read the merged hash-sealed count
 ledger; edge detectors read ingested access-log rows. <code>blocklist push</code>
 reconciles the active blocklist into <code>config.json</code> <code>blocklist.targets</code>
-(nginx, haproxy, crowdsec, windows_firewall, iis): dry-run by default,
+(nginx, modsecurity, haproxy, haproxy_runtime, crowdsec, crowdsec_lapi,
+windows_firewall, iis, cloudflare, aws_waf): dry-run by default,
 deterministic content, atomic write + backup + test/reload rollback for file
-targets, diff + verification query for firewall/appcmd targets, kill-switch
-gated, state in <code>edgepush-state.json</code>, journal in <code>edgepush-journal.jsonl</code>.
+targets, diff + read-only verification for firewall/appcmd/runtime/API
+targets, kill-switch gated, state in <code>edgepush-state.json</code>, journal in
+<code>edgepush-journal.jsonl</code>. Remote/API targets send only deltas (secrets from
+<code>api_key</code>/<code>api_token</code> fields, <code>*_file</code> or env vars; never in state/journal);
+<code>modsecurity</code> writes chunked <code>@ipMatch</code> SecRules, <code>haproxy_runtime</code> maps
+exact IPs over the Unix admin socket (CIDRs reported skipped, unmanaged
+entries untouched), <code>crowdsec_lapi</code> uses alerts/decisions, <code>cloudflare</code>
+manages comment-prefixed list items, <code>aws_waf</code> updates WAFv2 IPSets with
+SigV4 and optimistic-lock retry. <code>eval adversary</code> stages reversible tagged
+techniques and scores tap matches against expected rules/baseline; <code>eval
+soak</code> runs bounded-tail synthetic soak rounds.
 <code>verify</code> is a read-only drift check (exit 0 in sync, 2 drifted/missing, 1
 config error); <code>restore --apply</code> puts the previous applied state back;
 <code>enforce</code> auto-syncs configured targets after an automatic <code>block_ip</code>,

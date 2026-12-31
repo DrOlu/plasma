@@ -1032,6 +1032,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Detection engineering — validate, diff, replay">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#adversary-validation-and-soak" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adversary validation and soak
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2122,6 +2139,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Detection engineering — validate, diff, replay">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#adversary-validation-and-soak" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adversary validation and soak
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2281,10 +2315,14 @@ compile every expression <strong>and</strong> assert positive/negative behavior.
 <p>56 rules for PowerShell script blocks, WMI persistence, DNS tunnels, .NET
 assembly loads, kernel process/image/network/registry/file events and the
 gated ETW-TI injection primitives. They only exist while <code>plasma tap run</code> is
-alive. Rules are rendered into the 7-field pipe format the C++ tap consumes,
-with fields validated against pipes and newlines; the highest-severity
-matching rule wins per event and a bounded buffer keeps matches prioritised
-by severity. See <a href="../sensors/#etw-tap-the-on-demand-microphone">Sensors</a>.</p>
+alive. Rules are rendered into the 7- or 8-field pipe format the C++ tap
+consumes (optional <code>exclude</code> substrings), with fields validated against pipes
+and newlines; the highest-severity matching rule wins per event and a bounded
+buffer keeps matches prioritised by severity. Kernel-File rules match
+CreateNewFile (event 30) because event 12 also fires on opens;
+<code>kp-process-from-temp</code>/<code>kp-process-from-appdata-temp</code> exclude <code>\_MEI</code> to avoid
+PyInstaller self-process false positives. Live 25s/15s baselines on WS1/WS2
+produced 0 matches. See <a href="../sensors/#etw-tap-the-on-demand-microphone">Sensors</a>.</p>
 <h2 id="detector-plugins">Detector plugins<a class="headerlink" href="#detector-plugins" title="Permanent link">&para;</a></h2>
 <p>A detector plugin runs over a bounded event tail and prints findings:</p>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">plugin</span> <span class="n">run</span> <span class="n">acme-detector</span> <span class="p">-</span><span class="n">-since</span> <span class="n">1h</span> <span class="p">-</span><span class="n">-max-rows</span> <span class="n">5000</span>
@@ -2401,6 +2439,22 @@ rule sets by name and canonical hash, so an added, removed or silently
 changed rule is visible before promotion. <code>replay</code> runs the chain engine and
 a bounded summary over a captured store; the model is not involved.
 Promotion stays on the install/WHIDS path.</p>
+<h3 id="adversary-validation-and-soak">Adversary validation and soak<a class="headerlink" href="#adversary-validation-and-soak" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">eval</span> <span class="n">adversary</span> <span class="p">-</span><span class="n">-run-id</span> <span class="n">rt1</span>                 <span class="c"># dry-run: stage/clean scripts</span>
+<span class="n">plasma</span> <span class="n">eval</span> <span class="n">adversary</span> <span class="p">-</span><span class="n">-run-id</span> <span class="n">rt1</span> <span class="p">-</span><span class="n">-apply</span>         <span class="c"># stage reversible tagged artifacts</span>
+<span class="n">plasma</span> <span class="n">eval</span> <span class="n">adversary</span> <span class="p">-</span><span class="n">-score</span> <span class="p">-</span><span class="n">-matches</span> <span class="n">matches</span><span class="p">.</span><span class="n">jsonl</span> <span class="p">-</span><span class="n">-baseline</span> <span class="n">baseline</span><span class="p">.</span><span class="n">jsonl</span>
+<span class="n">plasma</span> <span class="n">eval</span> <span class="n">adversary</span> <span class="p">-</span><span class="n">-clean</span> <span class="p">-</span><span class="n">-run-id</span> <span class="n">rt1</span> <span class="p">-</span><span class="n">-apply</span>
+<span class="n">plasma</span> <span class="n">eval</span> <span class="n">soak</span> <span class="p">-</span><span class="n">-events</span> <span class="n">100000</span> <span class="p">-</span><span class="n">-rounds</span> <span class="n">3</span>
+</code></pre></div>
+<p><code>eval adversary</code> exercises the kernel ETW rules with 10 benign, reversible
+techniques (temp/public execution, Public/Startup file create, Run/IFEO/
+Winlogon/Services registry keys, TCP connects to port 4444 and the metadata
+address) and scores captured matches against expected rules and a baseline.
+Live WS1/WS2 validation: baseline 0 FP; 8/10 techniques detected with 9
+kernel rules hit and 0 unexpected rules (the two network techniques remain
+the documented Kernel-Network gap on Server 2022). <code>eval soak</code> runs
+bounded-tail synthetic rounds and asserts the 5,000-row cap; live WS1
+100,000 events (26.42 MB) peaked at 29 MB with a 2.88 s slowest round.</p>
 <h2 id="coverage-knowing-your-holes">Coverage — knowing your holes<a class="headerlink" href="#coverage-knowing-your-holes" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">coverage</span>
 </code></pre></div>

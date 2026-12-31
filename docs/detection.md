@@ -40,10 +40,14 @@ compile every expression **and** assert positive/negative behavior.
 56 rules for PowerShell script blocks, WMI persistence, DNS tunnels, .NET
 assembly loads, kernel process/image/network/registry/file events and the
 gated ETW-TI injection primitives. They only exist while `plasma tap run` is
-alive. Rules are rendered into the 7-field pipe format the C++ tap consumes,
-with fields validated against pipes and newlines; the highest-severity
-matching rule wins per event and a bounded buffer keeps matches prioritised
-by severity. See [Sensors](sensors.md#etw-tap-the-on-demand-microphone).
+alive. Rules are rendered into the 7- or 8-field pipe format the C++ tap
+consumes (optional `exclude` substrings), with fields validated against pipes
+and newlines; the highest-severity matching rule wins per event and a bounded
+buffer keeps matches prioritised by severity. Kernel-File rules match
+CreateNewFile (event 30) because event 12 also fires on opens;
+`kp-process-from-temp`/`kp-process-from-appdata-temp` exclude `\_MEI` to avoid
+PyInstaller self-process false positives. Live 25s/15s baselines on WS1/WS2
+produced 0 matches. See [Sensors](sensors.md#etw-tap-the-on-demand-microphone).
 
 ## Detector plugins
 
@@ -163,6 +167,26 @@ rule sets by name and canonical hash, so an added, removed or silently
 changed rule is visible before promotion. `replay` runs the chain engine and
 a bounded summary over a captured store; the model is not involved.
 Promotion stays on the install/WHIDS path.
+
+### Adversary validation and soak
+
+```powershell
+plasma eval adversary --run-id rt1                 # dry-run: stage/clean scripts
+plasma eval adversary --run-id rt1 --apply         # stage reversible tagged artifacts
+plasma eval adversary --score --matches matches.jsonl --baseline baseline.jsonl
+plasma eval adversary --clean --run-id rt1 --apply
+plasma eval soak --events 100000 --rounds 3
+```
+
+`eval adversary` exercises the kernel ETW rules with 10 benign, reversible
+techniques (temp/public execution, Public/Startup file create, Run/IFEO/
+Winlogon/Services registry keys, TCP connects to port 4444 and the metadata
+address) and scores captured matches against expected rules and a baseline.
+Live WS1/WS2 validation: baseline 0 FP; 8/10 techniques detected with 9
+kernel rules hit and 0 unexpected rules (the two network techniques remain
+the documented Kernel-Network gap on Server 2022). `eval soak` runs
+bounded-tail synthetic rounds and asserts the 5,000-row cap; live WS1
+100,000 events (26.42 MB) peaked at 29 MB with a 2.88 s slowest round.
 
 ## Coverage — knowing your holes
 

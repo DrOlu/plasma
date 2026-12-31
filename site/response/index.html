@@ -1258,6 +1258,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#edge-automation-and-self-protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edge automation and self-protection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#actions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1932,6 +1943,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#edge-automation-and-self-protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edge automation and self-protection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#actions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2061,6 +2083,15 @@ executes carefully — and everything is reversible or visibly not.</strong></p>
   structured recipe; actions that cannot be undone are marked
   <code>undoable: false</code> and the CLI says so.</li>
 </ul>
+<h2 id="edge-automation-and-self-protection">Edge automation and self-protection<a class="headerlink" href="#edge-automation-and-self-protection" title="Permanent link">&para;</a></h2>
+<p><code>plasma edge blocklist push</code> closes the loop from an expiring blocklist
+entry to the enforcement point: nginx, ModSecurity, HAProxy file or live
+runtime map, IIS, Windows Firewall, CrowdSec CSV or direct LAPI, Cloudflare
+Lists and AWS WAFv2 IPSet. Dry-run by default, backup/test/reload rollback
+for file targets, read-only verification, restore, kill-switch gate and
+journal; secrets stay in env/file and are never journaled. <code>plasma
+selfprotect status|apply|undo</code> hardens the state root and baselines the
+binary (see <a href="../security-model/">Security model</a>).</p>
 <h2 id="actions">Actions<a class="headerlink" href="#actions" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

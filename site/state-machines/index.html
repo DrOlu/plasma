@@ -2112,12 +2112,17 @@ persisted update machine stays in <code>plasma/statemachine.py</code>):</p>
 <tr>
 <td><strong>Edge push target</strong></td>
 <td><code>new → applied</code> / <code>in_sync</code> / <code>drifted</code> / <code>failed</code> / <code>restored</code></td>
-<td><code>edge_push_state</code></td>
+<td><code>edge_push_state</code> (10 target types incl. ModSecurity/HAProxy runtime/CrowdSec LAPI/Cloudflare/AWS WAF)</td>
 </tr>
 <tr>
 <td><strong>Indicator bundle</strong></td>
 <td><code>unsigned → signed → verified</code>; <code>tampered</code></td>
 <td><code>indicator_bundle_state</code></td>
+</tr>
+<tr>
+<td><strong>Self-protection</strong> (1.38.0)</td>
+<td><code>unhardened → hardened</code> / <code>restoring</code>; <code>failed</code></td>
+<td><code>selfprotect_state</code>; <code>state audit</code> checks <code>selfprotect-state.json</code></td>
 </tr>
 </tbody>
 </table>

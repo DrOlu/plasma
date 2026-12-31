@@ -171,6 +171,8 @@ plasma tap list
 plasma tap selftest [--rules FILE] [--tap-exe PATH]
 plasma tap run [--providers LIST] [--for DURATION] [--max-matches N] [--out-dir DIR] [--events FILE]
 plasma tap etwti [--probe] [--for DURATION] [--events FILE]
+plasma tap etwti --verify-broker PATH
+plasma tap etwti --ingest JSONL --events FILE [--max-rows N]
 plasma tap collect --matches FILE --events FILE [--host H]
 ```
 
@@ -184,6 +186,15 @@ image_load / network / registry / file events. Exit 3 = the session could
 not start (no admin rights, or ETW-TI gated without an ELAM/PPL consumer).
 `tap etwti` is a read-only eligibility report (provider present, admin,
 process protection level, eligible); `--probe` opens a bounded ETW-TI trace.
+`--verify-broker PATH` checks a candidate ELAM/PPL broker executable
+(SHA-256, Authenticode, signer/EKU, ELAM-EKU candidacy; exit 2 when signed
+state is known but not valid). `--ingest JSONL --events FILE` validates and
+normalises tap-format ETW-TI match rows written by an external PPL broker
+(other providers/malformed rows rejected, content dedupe). Rule files accept
+an optional 8th `exclude` field (`;`-separated substrings) to suppress known
+benign paths such as `\_MEI`; Kernel-File rules match CreateNewFile (event 30)
+because event 12 also fires on opens. `kernel-network` remains opt-in and
+silent on Server 2022 user/classic traces (only ETW meta events were delivered).
 
 ### state
 
@@ -196,9 +207,28 @@ plasma state audit [--root PATH]
 states, initial/terminal states, transitions). `audit` is read-only: it
 checks `state/update.json`, `enforce-journal.jsonl`, `blocklist.json`,
 `inbox.json`, `jobs/jobs.json`, `edge-follow-state.json`,
-`watch-heartbeat.json`, `edgepush-state.json` and `indicators.json` under
-`--root` for unknown states, malformed rows and a broken heartbeat digest
-chain; exit 2 when any issue is found.
+`watch-heartbeat.json`, `edgepush-state.json`, `selfprotect-state.json` and
+`indicators.json` under `--root` for unknown states, malformed rows and a
+broken heartbeat digest chain; exit 2 when any issue is found.
+
+### selfprotect
+
+```text
+plasma selfprotect status [--root PATH] [--binary PATH]
+plasma selfprotect apply [--apply] [--root PATH] [--binary PATH] [--reason TEXT]
+plasma selfprotect undo [--apply] [--root PATH] [--reason TEXT]
+```
+
+Tamper protection for Plasma's own state root and binary. On Windows `apply`
+restricts the root and bounded contents to SYSTEM and BUILTIN\Administrators
+via SIDs (DirectorySecurity/FileSecurity, inheritance disabled), saving the
+previous SDDLs; `undo` restores the saved DACL (icacls `/reset` fallback).
+On POSIX it enforces 0700/0600. `apply` records the executable SHA-256
+baseline; `status` compares it, reports ACL non-admin writers and reads
+Authenticode status (self-signed untrusted roots show `UnknownError`).
+Dry-run by default, journaled in `selfprotect-journal.jsonl`, state in
+`selfprotect-state.json`. `posture` reports a `tamper_protection` control and
+`state machines` includes `self_protect`.
 
 ### deep
 
@@ -232,7 +262,7 @@ plasma edge ingest LOG --events FILE [--host H] [--fmt auto|combined|json] [--ma
 plasma edge scan --events FILE [--window N] [--max-rows N]
 plasma edge follow LOG [--root PATH] [--host H] [--fmt F] [--window N] [--trusted-proxy CIDR ...] [--loop --interval S] [--no-ingest]
 plasma edge blocklist list|add VALUE [--reason R] [--score N] [--ttl MIN]|remove VALUE|expire [--root PATH]
-plasma edge blocklist export [--format cidr|nginx|iis|haproxy|crowdsec|nftables|ipset|json] [--root PATH]
+plasma edge blocklist export [--format cidr|nginx|modsecurity|iis|haproxy|crowdsec|cloudflare|aws_waf|nftables|ipset|json] [--root PATH]
 plasma edge blocklist push [--target NAME[,NAME]] [--apply] [--reason TEXT] [--root PATH]
 plasma edge blocklist verify [--target NAME] [--root PATH]
 plasma edge blocklist restore --target NAME [--apply] [--root PATH]
@@ -243,16 +273,29 @@ plasma enforce expire [--apply] | enforce renew --id N [--minutes M]
 plasma enforce run ... [--indicators indicators.json --indicators-key PUB.pem]
 plasma estate sync ... [--sign-key PRIVATE.pem]
 plasma eval swarm [--name SCENARIO ...]
+plasma eval adversary [--run-id ID] [--techniques LIST] [--apply] [--clean]
+plasma eval adversary --score --matches FILE [--baseline FILE] [--techniques LIST]
+plasma eval soak [--events N] [--rounds N] [--seed N] [--keep-dir DIR]
 ```
 
 Swarm-shaped behaviour for autonomous attack tools: host detectors read the
 bounded store tail; estate detectors read the merged hash-sealed count
 ledger; edge detectors read ingested access-log rows. `blocklist push`
 reconciles the active blocklist into `config.json` `blocklist.targets`
-(nginx, haproxy, crowdsec, windows_firewall, iis): dry-run by default,
+(nginx, modsecurity, haproxy, haproxy_runtime, crowdsec, crowdsec_lapi,
+windows_firewall, iis, cloudflare, aws_waf): dry-run by default,
 deterministic content, atomic write + backup + test/reload rollback for file
-targets, diff + verification query for firewall/appcmd targets, kill-switch
-gated, state in `edgepush-state.json`, journal in `edgepush-journal.jsonl`.
+targets, diff + read-only verification for firewall/appcmd/runtime/API
+targets, kill-switch gated, state in `edgepush-state.json`, journal in
+`edgepush-journal.jsonl`. Remote/API targets send only deltas (secrets from
+`api_key`/`api_token` fields, `*_file` or env vars; never in state/journal);
+`modsecurity` writes chunked `@ipMatch` SecRules, `haproxy_runtime` maps
+exact IPs over the Unix admin socket (CIDRs reported skipped, unmanaged
+entries untouched), `crowdsec_lapi` uses alerts/decisions, `cloudflare`
+manages comment-prefixed list items, `aws_waf` updates WAFv2 IPSets with
+SigV4 and optimistic-lock retry. `eval adversary` stages reversible tagged
+techniques and scores tap matches against expected rules/baseline; `eval
+soak` runs bounded-tail synthetic soak rounds.
 `verify` is a read-only drift check (exit 0 in sync, 2 drifted/missing, 1
 config error); `restore --apply` puts the previous applied state back;
 `enforce` auto-syncs configured targets after an automatic `block_ip`,

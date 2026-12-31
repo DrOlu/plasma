@@ -358,7 +358,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="announce">
-  <b>v1.37.2 is out</b> &nbsp;·&nbsp; Driverless kernel ETW depth (live-calibrated, 56 rules), honest ETW-TI readiness, edge blocklist automation (nginx · HAProxy · CrowdSec · IIS · firewall), state-machine audit and a deep FP/FN review — still no log lake &nbsp;·&nbsp;
+  <b>v1.38.0 is out</b> &nbsp;·&nbsp; Zero-FP kernel calibration (56 rules), ETW-TI broker path, L7/WAF edge targets (ModSecurity · HAProxy runtime · CrowdSec LAPI · Cloudflare · AWS WAF), adversary validation + soak harness, and tamper protection — still no log lake &nbsp;·&nbsp;
   <a href="https://drolu.github.io/plasma/changelog/">read the changelog</a>
 </div>
 
@@ -366,7 +366,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
   <div class="wrap header-inner">
     <a class="brand" href="#top" aria-label="Plasma home">
       <span class="brand-mark" aria-hidden="true">P</span>
-      <span>Plasma</span><em>v1.37.2</em>
+      <span>Plasma</span><em>v1.38.0</em>
     </a>
     <nav class="nav-links" id="navLinks" aria-label="Sections">
       <a href="#architecture">Architecture</a>
@@ -428,7 +428,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="reveal">
-      <span class="pill"><i></i> Windows EDR · on-device · v1.37.2</span>
+      <span class="pill"><i></i> Windows EDR · on-device · v1.38.0</span>
       <h1>No log lake.<br>No cloud.<br><span class="hl">No blind trust.</span></h1>
       <p class="sub">
         <strong>Detects always. Contains only when armed. Blocks only through Microsoft's own
@@ -492,7 +492,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
       <div class="stat"><div class="num"><span data-count="2">0</span></div><div class="lbl">prevention tiers</div></div>
       <div class="stat"><div class="num"><span data-count="25">0</span></div><div class="lbl">baseline rules</div></div>
       <div class="stat"><div class="num"><span data-count="4">0</span></div><div class="lbl">plugin kinds</div></div>
-      <div class="stat"><div class="num"><span data-count="1303">0</span></div><div class="lbl">tests passing</div></div>
+      <div class="stat"><div class="num"><span data-count="1329">0</span></div><div class="lbl">tests passing</div></div>
     </div>
   </div>
 </section>
@@ -652,7 +652,7 @@ plasma control audit verify</pre>
 <section class="block" id="agent-loops">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Agentic loops · v1.37.2</span>
+      <span class="kicker">Agentic loops · v1.38.0</span>
       <h2>Built to be run by an agent, in a loop.</h2>
       <p class="lede">Discover, pull, triage, act, ack. Plasma now ships the loop mechanics — a durable inbox, detached jobs, scoped tokens with budgets, idempotent applies and a machine-readable manifest — so an autonomous agent never has to guess or repeat itself.</p>
     </div>
@@ -697,7 +697,7 @@ plasma control audit verify</pre>
 <section class="block alt" id="swarm-defense">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Swarm defence · v1.37.2</span>
+      <span class="kicker">Swarm defence · v1.38.0</span>
       <h2>Built for attackers that never sleep.</h2>
       <p class="lede">ARTEX, Strix and armies of bots automate recon, spraying and exploitation at machine speed. Plasma detects the shape, not the tool — churn, fan-out, scanning, army signatures, subnet waves, slow spray, bursts — on the host, across the estate and at the edge, then contains it reversibly. Still lake-less.</p>
     </div>
@@ -750,18 +750,33 @@ plasma control audit verify</pre>
       </div>
       <div class="card">
         <h3>Kernel ETW depth — no driver</h3>
-        <p><code>plasma tap run --providers kernel</code> consumes Kernel-Process, Kernel-Registry and Kernel-File from an elevated user-mode session with narrowed keywords (Kernel-Network opt-in, calibrated); 56 rules, exact <code>=field</code> matching, per-provider event counts and severity-priority buffering. <code>plasma tap etwti</code> reports ELAM/PPL eligibility honestly.</p>
+        <p><code>plasma tap run --providers kernel</code> consumes Kernel-Process, Kernel-Registry and Kernel-File from an elevated user-mode session with narrowed keywords; 56 rules, exact <code>=field</code> matching, rule <code>exclude</code> lists, CreateNewFile (event 30) file rules and zero-FP live baselines. <code>plasma tap etwti --verify-broker/--ingest</code> adds an honest ELAM/PPL broker path.</p>
         <div class="mini">tap run --providers kernel · tap etwti</div>
       </div>
       <div class="card">
         <h3>Edge automation — close the loop</h3>
-        <p><code>plasma edge blocklist push</code> reconciles TTL entries into nginx <code>deny</code>, HAProxy <code>src -f</code>, CrowdSec decisions, IIS <code>ipSecurity</code> and the Windows firewall — dry-run first, backups, test→reload rollback, <code>verify</code> drift check and <code>restore</code>. Enforce auto-syncs on block and auto-undo.</p>
+        <p><code>plasma edge blocklist push</code> reconciles TTL entries into nginx, ModSecurity <code>@ipMatch</code>, HAProxy files or live runtime maps, CrowdSec CSV or LAPI decisions, IIS, Windows Firewall, Cloudflare Lists and AWS WAFv2 IPSets — dry-run first, backups, rollback, <code>verify</code> drift check and <code>restore</code>.</p>
         <div class="mini">edge blocklist push --apply · verify · restore</div>
       </div>
       <div class="card">
         <h3>State machines &amp; audit</h3>
-        <p>Enforce actions, blocklist entries, edge follow state, heartbeat chain, inbox rows, jobs, edge push targets and indicator bundles are named machines with classifiers. <code>plasma state machines</code> lists them; <code>plasma state audit</code> checks state on disk read-only.</p>
+        <p>Enforce actions, blocklist entries, edge follow state, heartbeat chain, inbox rows, jobs, edge push targets, indicator bundles and self-protection are 24 named machines with classifiers. <code>plasma state machines</code> lists them; <code>plasma state audit</code> checks state on disk read-only.</p>
         <div class="mini">state machines · state audit --root .plasma</div>
+      </div>
+      <div class="card">
+        <h3>Tamper protection</h3>
+        <p><code>plasma selfprotect status|apply|undo</code> restricts the state root to SYSTEM/Administrators on Windows via SIDs (saved SDDL/DACL restore) or 0700/0600 on POSIX, records a binary SHA-256 baseline and reports Authenticode status honestly. Reversible and journaled.</p>
+        <div class="mini">selfprotect apply --apply · status · undo --apply</div>
+      </div>
+      <div class="card">
+        <h3>Adversary validation</h3>
+        <p><code>plasma eval adversary</code> stages 10 reversible tagged techniques and scores captured tap matches against expected rules and a baseline. Live WS1/WS2: baseline 0 FP, 8/10 techniques detected with 9 kernel rules hit and 0 unexpected rules.</p>
+        <div class="mini">eval adversary --apply · --score · --clean</div>
+      </div>
+      <div class="card">
+        <h3>Bounded soak</h3>
+        <p><code>plasma eval soak</code> writes a deterministic synthetic store and runs bounded-tail read/detect/window rounds. Live 100,000 events (26.42 MB) stayed inside the 5,000-row cap at 29 MB peak with a 2.88 s slowest round.</p>
+        <div class="mini">eval soak --events 100000 --rounds 3</div>
       </div>
     </div>
   </div>
@@ -1757,7 +1772,7 @@ POST /v1/exec        run one CLI argv</pre>
       <div class="card c-lime">
         <h3>Tested on a live estate</h3>
         <p>Two Windows Server hosts: signed updates, 25 baseline + 259 Sigma rules, behavioural profiles, Sysmon FileDelete, canaries, fleet correlation, AppLocker/egress apply-and-rollback drills, DTrace runs, Atomic Red Team and TTPForge/ForgeArmory simulations — plus the field WHIDS dump-tree hang, recovered and permanently bounded.</p>
-        <div class="mini">1303 unit tests · 21 skipped</div>
+        <div class="mini">1329 unit tests · 21 skipped</div>
       </div>
       <div class="card c-orange">
         <h3>Known limits</h3>
@@ -1850,7 +1865,7 @@ POST /v1/exec        run one CLI argv</pre>
       <p>Install the signed release, point the harness at the MCP server, and let the policy engine decide what the model is allowed to do.</p>
     </div>
     <div class="cta-actions">
-      <a class="btn dark" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.2</a>
+      <a class="btn dark" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.38.0</a>
       <a class="btn pink" href="https://drolu.github.io/plasma/getting-started/">Read the docs</a>
     </div>
   </div>

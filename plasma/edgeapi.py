@@ -61,7 +61,8 @@ def _urllib_transport(method, url, headers, body, timeout):
     for key, value in (headers or {}).items():
         request.add_header(key, str(value))
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        # scheme validated above before urlopen
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
             return response.getcode(), response.read(), dict(response.headers)
     except urllib.error.HTTPError as exc:
         try:
@@ -82,6 +83,9 @@ def http_json(method, url, headers=None, body=None, timeout=DEFAULT_TIMEOUT,
     All errors are scrubbed of ``secrets``; non-2xx responses raise
     :class:`EdgeApiError` with a bounded body excerpt.
     """
+    parsed_url = urllib.parse.urlsplit(str(url))
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+        raise EdgeApiError("only http(s) URLs are allowed for edge API targets")
     hdrs = {str(k): str(v) for k, v in (headers or {}).items()}
     data = _json_bytes(body)
     if body is not None and "Content-Type" not in hdrs:

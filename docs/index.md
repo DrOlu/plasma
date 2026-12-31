@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.37.2</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.38.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.2</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.38.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1303 tests</span>
+<span class="raft-badge">1329 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 39 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 41 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 31 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 32 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 
@@ -178,6 +178,14 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 1.38.0
+
+- **Kernel depth and calibration.** Kernel-File now subscribes CreateNewFile (0x1000) and `kf-create-public`/`kf-create-startup` match event 30 (event 12 fired on opens too). Rules gained an optional 8th `exclude` field; `kp-process-from-temp`/`kp-process-from-appdata-temp` exclude `\_MEI` to stop PyInstaller self-process FPs. Live baselines: WS1 25s (1,383 events) and WS2 15s (3,487 events) both produced **0 matches**. `plasma tap etwti --verify-broker PATH` checks Authenticode/EKU/SHA-256; `--ingest JSONL --events FILE` normalises ETW-TI rows from an external ELAM/PPL broker. Kernel-Network remains opt-in/silent on Server 2022 (classic kernel-trace experiment delivered only ETW meta events and was removed).
+- **Response breadth.** New edge targets: **ModSecurity** (`@ipMatch` rules with backup/test/reload rollback), **HAProxy runtime socket** (`show map`/`add map`/`del map`), **CrowdSec LAPI** (direct alerts/decisions), **Cloudflare Lists** (managed comment-prefix sync) and **AWS WAFv2 IPSet** (pure-Python SigV4 verified against botocore, optimistic-lock retry). Exports add `modsecurity`, `cloudflare`, `aws_waf`; secrets stay in env/file and never reach state/journals. Live ModSecurity push/verify/restore verified on WS1.
+- **Adversary validation and soak.** `plasma eval adversary` stages 10 reversible tagged techniques and scores against expected rules/baseline. Live WS1/WS2: **8/10** detected with **9 kernel rules** hit, **0 unexpected rules**, baseline clean; the two network techniques are the documented Kernel-Network gap. `plasma eval soak` ran 100,000 events (26.42 MB) on WS1 with a 5,000-row tail/window cap, 2.88 s max round and 29 MB peak.
+- **Tamper protection.** `plasma selfprotect status|apply|undo` restricts the Windows state root (and bounded contents) to SYSTEM/Administrators via SIDs with saved SDDL/DACL restore, hardens POSIX to 0700/0600, records a binary SHA-256 baseline and reports Authenticode status honestly; live apply/undo verified exact ACL restoration. `posture` adds `tamper_protection`; `state machines` now **24** including `self_protect`.
+- **Tests.** 1329 collected, 1308 passed, 21 skipped; ruff clean; bandit 0 medium/high. 289 served commands, 236 capability commands, 26 MCP tools.
 
 ## What's new in 1.37.2
 

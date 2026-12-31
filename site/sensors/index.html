@@ -2289,19 +2289,27 @@ service, no persistence, no standing driver of ours.</p>
 <span class="n">plasma</span> <span class="n">tap</span> <span class="n">run</span> <span class="p">-</span><span class="n">-providers</span> <span class="n">kernel</span> <span class="p">-</span><span class="n">-for</span> <span class="n">60s</span> <span class="p">-</span><span class="n">-events</span> <span class="n">data</span><span class="p">\</span><span class="n">events</span><span class="p">.</span><span class="n">jsonl</span>
 <span class="n">plasma</span> <span class="n">tap</span> <span class="n">etwti</span>                                  <span class="c"># honest ELAM/PPL eligibility report</span>
 <span class="n">plasma</span> <span class="n">tap</span> <span class="n">etwti</span> <span class="p">-</span><span class="n">-probe</span> <span class="p">-</span><span class="n">-for</span> <span class="n">2s</span>                 <span class="c"># bounded ETW-TI probe</span>
+<span class="n">plasma</span> <span class="n">tap</span> <span class="n">etwti</span> <span class="p">-</span><span class="n">-verify-broker</span> <span class="n">broker</span><span class="p">.</span><span class="n">exe</span>       <span class="c"># Authenticode/EKU/SHA-256 check</span>
+<span class="n">plasma</span> <span class="n">tap</span> <span class="n">etwti</span> <span class="p">-</span><span class="n">-ingest</span> <span class="n">broker</span><span class="p">.</span><span class="n">jsonl</span> <span class="p">-</span><span class="n">-events</span> <span class="n">events</span><span class="p">.</span><span class="n">jsonl</span>   <span class="c"># ingest PPL broker rows</span>
 </code></pre></div>
 <p><strong>Gap providers</strong> (<code>gap</code>): PowerShell (4104 script blocks), WMI activity, DNS
 client, .NET runtime, Schannel, and the Security-Auditing alias.</p>
 <p><strong>Kernel providers</strong> (<code>kernel</code>, elevated user-mode, no driver):
 <code>Microsoft-Windows-Kernel-Process</code> (process start/stop, image load/unload),
 <code>Kernel-Registry</code> (write keywords only: Set/Delete value, Create/Delete key)
-and <code>Kernel-File</code> (create/delete-path keywords only). Keyword masks are
-narrowed in the tap so thread/read/query firehoses never reach the callback.
+and <code>Kernel-File</code> (Create 0x80, DeletePath 0x400 and CreateNewFile 0x1000 —
+mask <code>0x1480</code>). Keyword masks are narrowed in the tap so thread/read/query
+firehoses never reach the callback. <code>kf-create-public</code> and
+<code>kf-create-startup</code> match <code>CreateNewFile</code> (event 30) rather than event 12,
+which also fires when a file is opened.
 <code>Microsoft-Windows-Kernel-Network</code> (per-process TCP connect/transfer) is an
 explicit opt-in alias (<code>--providers kernel-network</code>): on Windows Server 2022
-a user trace delivered zero events even with all keywords, so it is not in
-the default <code>kernel</code> group; the summary's per-provider <code>provider_events</code>
-counts show any enabled provider that stayed silent. Kernel matches normalise
+a user trace delivered zero events even with all keywords; a follow-up
+classic kernel-trace experiment (SystemIoProvider network keyword <code>0x200</code>)
+delivered only ETW EventTrace/EventTraceConfig meta events, so the
+experimental path was removed and network stays out of the default <code>kernel</code>
+group. The summary's per-provider <code>provider_events</code> counts show any enabled
+provider that stayed silent. Kernel matches normalise
 to <code>kind=process|image_load|network|registry|file</code> PlasmaEvents (pid, ppid,
 image, dest_ip, dest_port, registry_path, file_path) while gap matches stay
 <code>kind=alert</code>. Calibration notes (Server 2022, verified live): <code>Kernel-Registry</code>
@@ -2315,7 +2323,10 @@ Public/Downloads are alerted.</p>
 <p><strong>Rules.</strong> Rules are case-insensitive substring matches on a named field
 (<code>event_id = 0</code> means "any"), <code>field=""</code> matches the event name, <code>field="*"</code>
 searches every parsed field, and a field prefixed with <code>=</code> matches the value
-exactly (<code>=dport|4444</code>, <code>=ValueName|ImagePath</code>). The tap keeps the
+exactly (<code>=dport|4444</code>, <code>=ValueName|ImagePath</code>). An optional 8th pipe field
+(<code>exclude</code>) lists <code>;</code>-separated substrings that suppress a match;
+<code>kp-process-from-temp</code> and <code>kp-process-from-appdata-temp</code> exclude <code>\_MEI</code>
+(PyInstaller self-process FPs). The tap keeps the
 highest-severity matching rule per event and buffers up to <code>--max-matches</code>
 matches in memory in priority order (a storm keeps critical/high matches
 rather than the first arrivals); only matched records are written. Notable
@@ -2334,7 +2345,13 @@ consumer, which Plasma does not ship: <code>plasma tap etwti</code> reports prov
 presence, account elevation, the process protection level read through
 <code>NtQueryInformationProcess(ProcessProtectionInformation)</code> and whether the
 running process is eligible (antimalware-light/protected). <code>--probe</code> opens a
-bounded ETW-TI window and reports the sidecar's honest result. Use
+bounded ETW-TI window and reports the sidecar's honest result.
+For organisations that already run an ELAM-signed PPL broker,
+<code>--verify-broker PATH</code> inspects its SHA-256, Authenticode status, signer and
+EKU OIDs (ELAM-EKU candidate flag; exit 2 when signature is known but not
+valid) and <code>--ingest JSONL --events FILE</code> validates/normalises tap-format
+ETW-TI match rows (other providers and malformed rows rejected, content
+dedupe, calling/target/thread ids kept in the alert description). Use
 <code>--providers kernel</code> for driverless kernel-sourced telemetry now.</p>
 <p>Tap exit codes are meaningful: <code>3</code> means the session could not be started
 (no admin rights, ETW unavailable, or ETW-TI gated) — the tap never pretends.</p>

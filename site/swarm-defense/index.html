@@ -1251,6 +1251,67 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#1380-kernel-calibration-api-edge-targets-adversary-validation-tamper-protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.38.0 — kernel calibration, API edge targets, adversary validation, tamper protection
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.38.0 — kernel calibration, API edge targets, adversary validation, tamper protection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#detection-calibration-zero-fp-kernel-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detection calibration: zero-FP kernel baseline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#response-breadth-l7waf-and-direct-apis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Response breadth: L7/WAF and direct APIs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#adversary-validation-and-soak" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adversary validation and soak
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tamper-protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tamper protection
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2374,6 +2435,67 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#1380-kernel-calibration-api-edge-targets-adversary-validation-tamper-protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.38.0 — kernel calibration, API edge targets, adversary validation, tamper protection
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1.38.0 — kernel calibration, API edge targets, adversary validation, tamper protection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#detection-calibration-zero-fp-kernel-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detection calibration: zero-FP kernel baseline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#response-breadth-l7waf-and-direct-apis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Response breadth: L7/WAF and direct APIs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#adversary-validation-and-soak" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adversary validation and soak
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tamper-protection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tamper protection
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2817,8 +2939,9 @@ remain excluded; the live WS1/WS2 stores stayed clean.</p>
 <li><strong>Kernel manifest providers.</strong> <code>plasma tap run --providers kernel</code> (or
   <code>kernel-process,kernel-registry,kernel-file</code>) consumes
   Microsoft-Windows-Kernel-Process (0x50: process + image), Kernel-Registry
-  (0x5300: Set/Delete value + Create/Delete key only) and Kernel-File (0x480:
-  Create + DeletePath only) from an elevated user-mode trace session. No
+  (0x5300: Set/Delete value + Create/Delete key only) and Kernel-File (0x480
+  at 1.37; 0x1480 with CreateNewFile from 1.38.0) from an elevated user-mode
+  trace session. No
   kernel driver is installed. <code>kernel-network</code> (0x30: IPv4/IPv6 TCP
   connect/transfer) stays an explicit opt-in alias: calibrated on Server
   2022, a user trace delivered zero events even with all keywords, so it is
@@ -2921,6 +3044,71 @@ remain excluded; the live WS1/WS2 stores stayed clean.</p>
   state fixes, <code>flock</code> token check, tolerant ISO parsing, and RE2-incompatible
   regex detection in <code>detect validate</code>.</li>
 </ul>
+<h2 id="1380-kernel-calibration-api-edge-targets-adversary-validation-tamper-protection">1.38.0 — kernel calibration, API edge targets, adversary validation, tamper protection<a class="headerlink" href="#1380-kernel-calibration-api-edge-targets-adversary-validation-tamper-protection" title="Permanent link">&para;</a></h2>
+<h3 id="detection-calibration-zero-fp-kernel-baseline">Detection calibration: zero-FP kernel baseline<a class="headerlink" href="#detection-calibration-zero-fp-kernel-baseline" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Kernel-File CreateNewFile.</strong> <code>Kernel-File</code> now subscribes <code>0x1000</code>
+  (<code>0x1480</code> total); <code>kf-create-public</code> and <code>kf-create-startup</code> match event 30
+  (<code>CreateNewFile</code>) instead of event 12, which also fires on file opens. The
+  25-second WS1 baseline fell from 13 <code>kf-create-public</code> false matches to 0.</li>
+<li><strong>Rule excludes.</strong> Rules accept an optional 8th pipe field (<code>exclude</code>,
+  <code>;</code>-separated substrings) / JSON <code>exclude</code> list. <code>kp-process-from-temp</code>
+  and <code>kp-process-from-appdata-temp</code> exclude <code>\_MEI</code>, removing PyInstaller
+  self-process false positives. Live baselines: WS1 25 s (1,383 kernel
+  events) → <strong>0 matches</strong>; WS2 15 s (3,487 events) → <strong>0 matches</strong>.</li>
+<li><strong>ETW-TI broker.</strong> <code>plasma tap etwti --verify-broker PATH</code> reports
+  SHA-256, Authenticode status, signer, EKU OIDs and ELAM-EKU candidacy
+  (exit 2 when signature is known but invalid). <code>--ingest JSONL --events
+  FILE</code> validates tap-format ETW-TI match rows from an external ELAM/PPL
+  broker, rejects other providers/malformed rows, keeps calling/target/thread
+  ids and dedupes into the event store. Live WS1 ingest verified.</li>
+<li><strong>Kernel-Network.</strong> Still explicit opt-in and silent on Server 2022. A
+  classic kernel-trace experiment (SystemIoProvider network keyword <code>0x200</code>,
+  <code>EVENT_TRACE_FLAG_NETWORK_TCPIP</code>) delivered only ETW EventTrace/Config meta
+  events on build 20348; the experimental code was removed. <code>provider_events</code>
+  reports 0 honestly.</li>
+</ul>
+<h3 id="response-breadth-l7waf-and-direct-apis">Response breadth: L7/WAF and direct APIs<a class="headerlink" href="#response-breadth-l7waf-and-direct-apis" title="Permanent link">&para;</a></h3>
+<p>New <code>blocklist.targets</code> types (plus existing nginx/HAProxy/CrowdSec/IIS/
+Windows Firewall): <strong><code>modsecurity</code></strong> (chunked <code>@ipMatch</code> SecRule file with
+backup/test/reload rollback), <strong><code>haproxy_runtime</code></strong> (HAProxy Runtime API Unix
+socket <code>show map</code>/<code>add map</code>/<code>del map</code>; exact IPs, CIDR entries reported
+skipped, unmanaged entries preserved), <strong><code>crowdsec_lapi</code></strong> (<code>POST /v1/alerts</code>,
+<code>GET /v1/decisions?ip=</code>, <code>DELETE /v1/decisions/{id}</code> with scenario filter),
+<strong><code>cloudflare</code></strong> (Lists API pagination, comment-prefix managed sync/create/
+delete) and <strong><code>aws_waf</code></strong> (WAFv2 GetIPSet/UpdateIPSet, pure-Python SigV4
+cross-checked against botocore, optimistic-lock retry, CIDR normalisation).
+Dry-run is state-only and secret-free; verify is read-only drift; restore
+puts the previous applied state back; kill switch gates apply; secrets from
+fields/<code>*_file</code>/env (<code>PLASMA_CROWDSEC_API_KEY</code>,
+<code>PLASMA_CLOUDFLARE_API_TOKEN</code>, <code>AWS_ACCESS_KEY_ID</code>/<code>AWS_SECRET_ACCESS_KEY</code>)
+are scrubbed from errors/state/journals. New exports: <code>modsecurity</code>,
+<code>cloudflare</code>, <code>aws_waf</code>. Live WS1: ModSecurity push → verify in_sync →
+remove/push diff → restore backup.</p>
+<h3 id="adversary-validation-and-soak">Adversary validation and soak<a class="headerlink" href="#adversary-validation-and-soak" title="Permanent link">&para;</a></h3>
+<p><code>plasma eval adversary</code> stages 10 uniquely tagged <code>PlasmaAdversary-&lt;run_id&gt;</code>
+reversible techniques, cleans them, and scores captured tap matches against
+expected rules and a baseline. Live WS1 &amp; WS2: baseline <strong>0 FP</strong>; <strong>8/10</strong>
+techniques detected (9 kernel rules hit: <code>kp-process-from-temp</code>,
+<code>kp-process-from-public</code>, <code>kp-image-load-public</code>, <code>kf-create-public</code>,
+<code>kf-create-startup</code>, <code>kr-run-key-create</code>, <code>kr-ifeo-create</code>,
+<code>kr-winlogon-create</code>, <code>kr-service-imagepath</code>), <strong>0 unexpected rules</strong>; the two
+network techniques are the documented Kernel-Network gap on Server 2022.
+<code>plasma eval soak</code> generates a deterministic store and runs bounded-tail
+read/detect/window rounds: live WS1 100,000 events (26.42 MB), 52k events/s
+generation, max round 2.88 s, 5,000-row load/window caps, 29.02 MB peak.</p>
+<h3 id="tamper-protection">Tamper protection<a class="headerlink" href="#tamper-protection" title="Permanent link">&para;</a></h3>
+<p><code>plasma selfprotect status|apply|undo</code> restricts the state root and bounded
+contents to SYSTEM/Administrators on Windows via SIDs (inheritance disabled,
+DirectorySecurity/FileSecurity, saved SDDL backup, DACL-only restore with
+icacls reset fallback) and to 0700/0600 on POSIX; <code>apply</code> records a binary
+SHA-256 baseline, <code>status</code> detects hash drift and reports Authenticode status
+honestly (self-signed untrusted root shows <code>UnknownError</code>). Dry-run by
+default, journaled (<code>selfprotect-journal.jsonl</code>), state in
+<code>selfprotect-state.json</code>. Live WS1 apply/undo verified: hardened ACL showed
+only SYSTEM/Administrators, undo restored the exact original inherited ACL.
+<code>posture</code> adds <code>tamper_protection</code>; <code>state machines</code> adds <code>self_protect</code>
+(24 machines including persisted update); <code>state audit</code> checks the state file.</p>
 
 
 

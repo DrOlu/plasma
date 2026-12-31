@@ -97,9 +97,13 @@ make an untrusted plugin safe.
   protection) configured by `plasma prevent`, plus containment actions.
   A process can therefore execute once before containment.
 - **Kernel-level self-protection.** There is no Plasma driver; a
-  local administrator can stop the services. (Sysmon and WHIDS can be
-  protected by their own mechanisms, but Plasma does not claim tamper-proof
-  operation against a determined admin.)
+  local administrator can stop the services. Plasma 1.38.0 adds
+  user-mode tamper protection (`plasma selfprotect apply`): the state root
+  and bounded contents are restricted to SYSTEM/Administrators on Windows
+  (saved SDDL/DACL restore) or 0700/0600 on POSIX, and the binary's SHA-256
+  is baselined with Authenticode status reported honestly. That raises the
+  bar for non-admin tampering; it does not claim tamper-proof operation
+  against a determined admin.
 - **Full memory forensics.** No LSASS/host memory acquisition. The deep
   probe and syscall-level evidence are as far as it goes; DTrace integration
   is a roadmap item, not a claim.

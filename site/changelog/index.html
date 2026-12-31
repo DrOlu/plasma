@@ -1811,6 +1811,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1380-2026-12-31" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.38.0 — 2026-12-31
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1372-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3151,6 +3162,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1380-2026-12-31" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.38.0 — 2026-12-31
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1372-2026-12-30" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4469,6 +4491,26 @@
 
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<h2 id="1380-2026-12-31">1.38.0 — 2026-12-31<a class="headerlink" href="#1380-2026-12-31" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Kernel depth, ETW-TI broker path and rule calibration.</strong></li>
+<li><strong>Kernel-File CreateNewFile (event 30).</strong> Kernel-File now subscribes keyword <code>0x1000</code> (mask <code>0x1480</code>); <code>kf-create-public</code> and <code>kf-create-startup</code> match event 30 (<code>CreateNewFile</code>) instead of event 12, which also fires on opens. A 25-second baseline on WS1 previously produced 13 <code>kf-create-public</code> false matches; after the change, <strong>0 matches</strong>.</li>
+<li><strong>Rule exclusions.</strong> Rules accept an optional 8th pipe field <code>exclude</code> (<code>;</code>-separated) and rules JSON <code>exclude</code> list; the tap skips a match when the value contains any excluded substring. <code>kp-process-from-temp</code> and <code>kp-process-from-appdata-temp</code> exclude <code>\_MEI</code>, removing PyInstaller self-process false positives. Live baselines: WS1 25s 1,383 kernel events → <strong>0 matches</strong>; WS2 15s 3,487 events → <strong>0 matches</strong>.</li>
+<li><strong>Provider attribution.</strong> <code>provider_events</code> uses the canonical provider name; <code>tap.run</code> surfaces a bounded <code>stderr_tail</code> when present.</li>
+<li><strong>ETW-TI broker contract.</strong> <code>plasma tap etwti --verify-broker PATH</code> checks existence, SHA-256, Authenticode status, signer, EKU OIDs and ELAM-EKU candidacy (exit 2 when signature is known but not valid). <code>--ingest JSONL --events FILE</code> validates tap-format ETW-TI rows from an external PPL broker (rejects other providers/malformed rows), normalises calling/target/thread ids into alerts and dedupes. Live on WS1: self-signed release reports <code>UnknownError</code>/untrusted root (exit 2); ingest wrote the normalised alert with calling/target/thread ids.</li>
+<li><strong>Kernel-Network calibration.</strong> Tried setting <code>EVENT_TRACE_FLAG_NETWORK_TCPIP</code> via <code>ControlTrace(UPDATE)</code> and via a classic kernel trace (SystemIoProvider network keyword <code>0x200</code>). On Server 2022 build 20348 the classic session delivered only ETW meta events (EventTrace/EventTraceConfig) and no TcpIp events; the unstable experimental path was removed. <code>kernel-network</code> remains explicit opt-in and reports <code>provider_events: 0</code> honestly on Server 2022.</li>
+<li><strong>Response breadth — L7/WAF and direct APIs.</strong></li>
+<li>New edge targets in <code>plasma/edgepush.py</code> + <code>plasma/edgeapi.py</code>: <strong><code>modsecurity</code></strong> (<code>@ipMatch</code> SecRule file, chunked unique rule IDs, backup/test/reload/rollback), <strong><code>haproxy_runtime</code></strong> (HAProxy Runtime API Unix socket <code>show map</code>/<code>add map</code>/<code>del map</code>; exact IPs, CIDR entries reported skipped, unmanaged map entries untouched), <strong><code>crowdsec_lapi</code></strong> (<code>POST /v1/alerts</code>, <code>GET /v1/decisions?ip=</code>, <code>DELETE /v1/decisions/{id}</code>, scenario filtering), <strong><code>cloudflare</code></strong> (paginated Lists API, comment-prefix managed sync/create/delete) and <strong><code>aws_waf</code></strong> (WAFv2 GetIPSet/UpdateIPSet, pure-Python SigV4 cross-checked against botocore, optimistic-lock retry, CIDR normalisation).</li>
+<li>Dry-run by default (state-only for remote targets, no secrets required); verify is read-only drift; restore rolls back; kill switch gates apply; secrets come from fields, <code>*_file</code> or env vars (<code>PLASMA_CROWDSEC_API_KEY</code>, <code>PLASMA_CLOUDFLARE_API_TOKEN</code>, <code>AWS_ACCESS_KEY_ID</code>/<code>AWS_SECRET_ACCESS_KEY</code>) and are scrubbed from errors/state/journals. New exports: <code>modsecurity</code>, <code>cloudflare</code>, <code>aws_waf</code>. Live on WS1: ModSecurity target push → verify in_sync → remove/push diff → restore backup.</li>
+<li><strong>Adversary validation and soak harness.</strong></li>
+<li><strong><code>plasma eval adversary</code></strong> stages 10 reversible, uniquely tagged <code>PlasmaAdversary-&lt;run_id&gt;</code> techniques (temp/public execution, Public/Startup file create, Run/IFEO/Winlogon/Services-ImagePath registry keys, port 4444 + metadata TCP connects), cleans them up, and scores tap match JSONL against expected rules and a baseline. Live WS1 &amp; WS2: baseline clean (0 FP); <strong>8/10</strong> techniques detected — 9 kernel rules hit (<code>kp-process-from-temp</code>, <code>kp-process-from-public</code>, <code>kp-image-load-public</code>, <code>kf-create-public</code>, <code>kf-create-startup</code>, <code>kr-run-key-create</code>, <code>kr-ifeo-create</code>, <code>kr-winlogon-create</code>, <code>kr-service-imagepath</code>), 0 unexpected rules; the two network techniques are the documented blind spot while Kernel-Network is silent on Server 2022.</li>
+<li><strong><code>plasma eval soak</code></strong> generates a deterministic synthetic store and runs bounded-tail read/detect/window rounds. Live WS1: 100,000 events (26.42 MB), 52k events/s generation, max round 2.88 s, loaded/window rows capped at 5,000, peak 29.02 MB tracemalloc.</li>
+<li><strong>Agent tamper protection.</strong></li>
+<li><strong><code>plasma selfprotect status|apply|undo</code></strong> hardens the state root on Windows to SYSTEM + BUILTIN\Administrators via SIDs (inheritance disabled, DirectorySecurity/FileSecurity), with saved SDDL backup and DACL-only restore (icacls reset fallback); on POSIX owner-only 0700/0600. <code>apply</code> records a binary SHA-256 baseline; <code>status</code> compares it and reports Authenticode status honestly (self-signed untrusted root shows <code>UnknownError</code>). Dry-run by default, journaled, reversible. Live WS1: apply hardened, <code>icacls</code> showed SYSTEM/Administrators only, undo restored the exact original inherited ACL.</li>
+<li><code>posture</code> adds <code>tamper_protection</code>; <code>lifecycle</code> adds the <code>self_protect</code> machine (24 machines including persisted update); <code>state audit</code> validates <code>selfprotect-state.json</code>.</li>
+<li><strong>Docs and help.</strong> New/updated help entries for <code>selfprotect *</code>, <code>eval adversary</code>, <code>eval soak</code>, <code>tap etwti --verify-broker/--ingest</code>, edge targets and exports, and state audit; 289 served commands, 236 capability commands, 26 MCP tools.</li>
+<li><strong>Tests.</strong> 1329 collected, 1308 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <h2 id="1372-2026-12-30">1.37.2 — 2026-12-30<a class="headerlink" href="#1372-2026-12-30" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Live calibration II (found validating 1.37.1 on WS1).</strong></li>

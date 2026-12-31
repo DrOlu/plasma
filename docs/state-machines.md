@@ -37,8 +37,9 @@ persisted update machine stays in `plasma/statemachine.py`):
 | **Watch heartbeat chain** | `missing → genesis → chained`; `stale`, `tampered`, `future` | `heartbeat_state` |
 | **Inbox row** | `new → claimed → released` / `acked`; `parked` | `inbox_state` |
 | **Job** | `queued → running → succeeded` / `failed` / `cancelled` / `lost` | `job_state` |
-| **Edge push target** | `new → applied` / `in_sync` / `drifted` / `failed` / `restored` | `edge_push_state` |
+| **Edge push target** | `new → applied` / `in_sync` / `drifted` / `failed` / `restored` | `edge_push_state` (10 target types incl. ModSecurity/HAProxy runtime/CrowdSec LAPI/Cloudflare/AWS WAF) |
 | **Indicator bundle** | `unsigned → signed → verified`; `tampered` | `indicator_bundle_state` |
+| **Self-protection** (1.38.0) | `unhardened → hardened` / `restoring`; `failed` | `selfprotect_state`; `state audit` checks `selfprotect-state.json` |
 
 ```powershell
 plasma state machines                 # full catalog as JSON (name/states/transitions)

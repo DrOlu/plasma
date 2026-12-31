@@ -525,6 +525,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1380" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.38.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1372" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2810,6 +2821,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-1380" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 1.38.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-1372" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3644,21 +3666,21 @@
 
 
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.37.2</p>
+<p class="raft-eyebrow">Windows EDR &middot; v1.38.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.37.2</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.38.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1303 tests</span>
+<span class="raft-badge">1329 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -3715,9 +3737,9 @@ validation, operations and troubleshooting.</p>
 <h2 id="pdf-guides">PDF guides<a class="headerlink" href="#pdf-guides" title="Permanent link">&para;</a></h2>
 <p>The same material as printable, offline documents:</p>
 <ul>
-<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 39 pages)</a> — architecture,
+<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 41 pages)</a> — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.</li>
-<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 31 pages)</a> —
+<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 32 pages)</a> —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.</li>
 </ul>
@@ -3890,6 +3912,14 @@ write <code>events.jsonl</code> directly and never get a shell.</p>
 Outbound adapters push bounded batches: <code>plasma export webhook|syslog</code>.
 See <a href="plugin-api/">Plugins</a> for the manifest, protocol, lifecycle, security
 model and schemas.</p>
+<h2 id="whats-new-in-1380">What's new in 1.38.0<a class="headerlink" href="#whats-new-in-1380" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Kernel depth and calibration.</strong> Kernel-File now subscribes CreateNewFile (0x1000) and <code>kf-create-public</code>/<code>kf-create-startup</code> match event 30 (event 12 fired on opens too). Rules gained an optional 8th <code>exclude</code> field; <code>kp-process-from-temp</code>/<code>kp-process-from-appdata-temp</code> exclude <code>\_MEI</code> to stop PyInstaller self-process FPs. Live baselines: WS1 25s (1,383 events) and WS2 15s (3,487 events) both produced <strong>0 matches</strong>. <code>plasma tap etwti --verify-broker PATH</code> checks Authenticode/EKU/SHA-256; <code>--ingest JSONL --events FILE</code> normalises ETW-TI rows from an external ELAM/PPL broker. Kernel-Network remains opt-in/silent on Server 2022 (classic kernel-trace experiment delivered only ETW meta events and was removed).</li>
+<li><strong>Response breadth.</strong> New edge targets: <strong>ModSecurity</strong> (<code>@ipMatch</code> rules with backup/test/reload rollback), <strong>HAProxy runtime socket</strong> (<code>show map</code>/<code>add map</code>/<code>del map</code>), <strong>CrowdSec LAPI</strong> (direct alerts/decisions), <strong>Cloudflare Lists</strong> (managed comment-prefix sync) and <strong>AWS WAFv2 IPSet</strong> (pure-Python SigV4 verified against botocore, optimistic-lock retry). Exports add <code>modsecurity</code>, <code>cloudflare</code>, <code>aws_waf</code>; secrets stay in env/file and never reach state/journals. Live ModSecurity push/verify/restore verified on WS1.</li>
+<li><strong>Adversary validation and soak.</strong> <code>plasma eval adversary</code> stages 10 reversible tagged techniques and scores against expected rules/baseline. Live WS1/WS2: <strong>8/10</strong> detected with <strong>9 kernel rules</strong> hit, <strong>0 unexpected rules</strong>, baseline clean; the two network techniques are the documented Kernel-Network gap. <code>plasma eval soak</code> ran 100,000 events (26.42 MB) on WS1 with a 5,000-row tail/window cap, 2.88 s max round and 29 MB peak.</li>
+<li><strong>Tamper protection.</strong> <code>plasma selfprotect status|apply|undo</code> restricts the Windows state root (and bounded contents) to SYSTEM/Administrators via SIDs with saved SDDL/DACL restore, hardens POSIX to 0700/0600, records a binary SHA-256 baseline and reports Authenticode status honestly; live apply/undo verified exact ACL restoration. <code>posture</code> adds <code>tamper_protection</code>; <code>state machines</code> now <strong>24</strong> including <code>self_protect</code>.</li>
+<li><strong>Tests.</strong> 1329 collected, 1308 passed, 21 skipped; ruff clean; bandit 0 medium/high. 289 served commands, 236 capability commands, 26 MCP tools.</li>
+</ul>
 <h2 id="whats-new-in-1372">What's new in 1.37.2<a class="headerlink" href="#whats-new-in-1372" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Live calibration II (validating 1.37.1 on WS1).</strong></li>
