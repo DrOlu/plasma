@@ -178,6 +178,8 @@ def run(tap_exe, providers, seconds: int, out_path, rules_txt: Path,
                 "stderr": (proc.stderr or "")[-500:]}
     summary["rc"] = proc.returncode
     summary["matches_file"] = str(out_path)
+    if (proc.stderr or "").strip():
+        summary["stderr_tail"] = (proc.stderr or "")[-1000:]
     return summary
 
 
