@@ -378,6 +378,80 @@ std::string FormatClassicV6(const unsigned char* b) {
     return std::string(buf);
 }
 
+struct ClassicNet {
+    unsigned opcode = 0;
+    unsigned version = 0;
+    unsigned ip_version = 4;
+    unsigned pid = 0;
+    unsigned size = 0;
+    unsigned short dport = 0;
+    unsigned short sport = 0;
+    unsigned char daddr[16] = {0};
+    unsigned char saddr[16] = {0};
+};
+
+// Parse a classic TcpIp Connect/Accept payload. SEH-guarded: a malformed
+// record returns 1 instead of taking the tap down.
+int ParseClassicNet(const EVENT_RECORD& record, ClassicNet* out) {
+    __try {
+        const unsigned char* data =
+            reinterpret_cast<const unsigned char*>(record.UserData);
+        if (!data) return 2;
+        size_t len = record.UserDataLength;
+        if (len > 512) len = 512;
+        unsigned opcode = record.EventHeader.EventDescriptor.Id;
+        if (opcode == 0) opcode = record.EventHeader.EventDescriptor.Opcode;
+        unsigned version = record.EventHeader.EventDescriptor.Version;
+        bool v4connect = (opcode == 12 || opcode == 15);
+        bool v6connect = (opcode == 28 || opcode == 31);
+        if (!v4connect && !v6connect) return 3;
+        if (version > 2) return 4;
+        const unsigned char* p = data;
+        const unsigned char* pend = data + len;
+        auto read_u32 = [&](unsigned int& value) -> bool {
+            if (pend - p < 4) return false;
+            value = (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
+                    ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
+            p += 4;
+            return true;
+        };
+        unsigned int pid = 0, psize = 0;
+        unsigned short dport = 0, sport = 0;
+        unsigned char daddr[16] = {0}, saddr[16] = {0};
+        if (version == 0) {
+            if (!v4connect || pend - p < 20) return 5;
+            memcpy(daddr, p, 4); p += 4;
+            memcpy(saddr, p, 4); p += 4;
+            if (pend - p < 4) return 6;
+            dport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
+            sport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
+            if (!read_u32(psize)) return 7;
+            if (!read_u32(pid)) return 8;
+        } else {
+            if (!read_u32(pid)) return 9;
+            if (!read_u32(psize)) return 10;
+            size_t ip_len = v6connect ? 16 : 4;
+            if ((size_t)(pend - p) < ip_len * 2 + 4) return 11;
+            memcpy(daddr, p, ip_len); p += ip_len;
+            memcpy(saddr, p, ip_len); p += ip_len;
+            dport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
+            sport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
+        }
+        out->opcode = opcode;
+        out->version = version;
+        out->ip_version = v6connect ? 6 : 4;
+        out->pid = pid;
+        out->size = psize;
+        out->dport = dport;
+        out->sport = sport;
+        memcpy(out->daddr, daddr, 16);
+        memcpy(out->saddr, saddr, 16);
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 99;
+    }
+}
+
 }  // namespace
 
 // console-ctrl bridge so Ctrl+C ends the session cleanly
@@ -389,6 +463,7 @@ static std::atomic<krabs::user_trace*> g_trace{nullptr};
 static std::atomic<krabs::kernel_trace*> g_net_trace{nullptr};
 static std::atomic<bool> g_net_trace_started{false};
 static std::atomic<bool> g_net_trace_failed{false};
+static std::atomic<unsigned long long> g_net_parse_faults{0};
 static std::mutex g_net_err_mutex;
 static std::string g_net_err;
 static std::function<void(const EVENT_RECORD&, const krabs::trace_context&)> g_net_cb;
@@ -474,65 +549,30 @@ int main(int argc, char** argv) {
             LARGE_INTEGER ts_li = record.EventHeader.TimeStamp;
             std::string ts_iso = IsoFromFT(ts_li);
             if (canonical == L"Microsoft-Windows-Kernel-Network") {
-                const unsigned char* data =
-                    reinterpret_cast<const unsigned char*>(record.UserData);
-                size_t len = record.UserDataLength;
-                if (len > 512) len = 512;
-                unsigned opcode = record.EventHeader.EventDescriptor.Id;
-                if (opcode == 0) opcode = record.EventHeader.EventDescriptor.Opcode;
-                unsigned version = record.EventHeader.EventDescriptor.Version;
-                if (version > 2) return;
-                bool v4connect = (opcode == 12 || opcode == 15);
-                bool v6connect = (opcode == 28 || opcode == 31);
                 {
                     std::lock_guard<std::mutex> plock(stats.file_mutex);
                     stats.provider_events[canonical]++;
                 }
-                if (!data || (!v4connect && !v6connect)) return;
-                const unsigned char* ptr = data;
-                const unsigned char* pend = data + len;
-                uint32_t pid = 0, psize = 0;
-                unsigned char daddr[16] = {0}, saddr[16] = {0};
-                uint16_t dport = 0, sport = 0;
-                auto read_u32 = [&](const unsigned char*& p, uint32_t& out) -> bool {
-                    if (pend - p < 4) return false;
-                    out = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-                          ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-                    p += 4;
-                    return true;
-                };
-                if (version == 0) {
-                    if (!v4connect || pend - ptr < 20) return;
-                    memcpy(daddr, ptr, 4); ptr += 4;
-                    memcpy(saddr, ptr, 4); ptr += 4;
-                    if (pend - ptr < 4) return;
-                    dport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
-                    sport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
-                    if (!read_u32(ptr, psize)) return;
-                    if (!read_u32(ptr, pid)) return;
-                } else {
-                    if (!read_u32(ptr, pid)) return;
-                    if (!read_u32(ptr, psize)) return;
-                    size_t ip_len = v6connect ? 16 : 4;
-                    if ((size_t)(pend - ptr) < ip_len * 2 + 4) return;
-                    memcpy(daddr, ptr, ip_len); ptr += ip_len;
-                    memcpy(saddr, ptr, ip_len); ptr += ip_len;
-                    dport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
-                    sport = (uint16_t)((ptr[0] << 8) | ptr[1]); ptr += 2;
+                ClassicNet cn;
+                int prc = ParseClassicNet(record, &cn);
+                if (prc == 3) return;
+                if (prc != 0) {
+                    g_net_parse_faults.fetch_add(1);
+                    return;
                 }
-                id = opcode;
-                ename = v6connect
-                    ? (opcode == 28 ? L"ConnectIPV6" : L"AcceptIPV6")
-                    : (opcode == 12 ? L"ConnectIPV4" : L"AcceptIPV4");
-                event_pid = pid;
-                props.emplace_back(L"PID", std::to_wstring(pid));
-                props.emplace_back(L"size", std::to_wstring(psize));
-                props.emplace_back(L"dport", std::to_wstring(dport));
-                props.emplace_back(L"sport", std::to_wstring(sport));
+                id = cn.opcode;
+                bool v6 = (cn.ip_version == 6);
+                ename = v6 ? (id == 28 ? L"ConnectIPV6" : L"AcceptIPV6")
+                           : (id == 12 ? L"ConnectIPV4" : L"AcceptIPV4");
+                event_pid = cn.pid;
+                props.emplace_back(L"PID", std::to_wstring(cn.pid));
+                props.emplace_back(L"size", std::to_wstring(cn.size));
+                props.emplace_back(L"dport", std::to_wstring(cn.dport));
+                props.emplace_back(L"sport", std::to_wstring(cn.sport));
                 props.emplace_back(L"daddr", ToWide(
-                    v6connect ? FormatClassicV6(daddr) : FormatClassicV4(daddr)));
+                    v6 ? FormatClassicV6(cn.daddr) : FormatClassicV4(cn.daddr)));
                 props.emplace_back(L"saddr", ToWide(
-                    v6connect ? FormatClassicV6(saddr) : FormatClassicV4(saddr)));
+                    v6 ? FormatClassicV6(cn.saddr) : FormatClassicV4(cn.saddr)));
             } else {
                 krabs::schema schema(record, ctx.schema_locator);
                 id = schema.event_id();
@@ -806,10 +846,12 @@ int main(int argc, char** argv) {
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
            "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
            "\"enable_failed\":%d,\"network_kernel_trace\":%s,"
+           "\"network_parse_faults\":%llu,"
            "\"network_error\":%s,\"provider_events\":%s}\n",
            stats.events.load(), stats.matches.load(),
            stats.overflow.load() ? "true" : "false", provider_total, rules.size(),
-           enable_failed, net_ok ? "true" : "false", net_err_json.c_str(),
+           enable_failed, net_ok ? "true" : "false",
+           g_net_parse_faults.load(), net_err_json.c_str(),
            provider_counts.str().c_str());
     return rc;
 }
