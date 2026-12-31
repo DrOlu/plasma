@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 41 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 42 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 32 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 33 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 

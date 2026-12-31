@@ -324,3 +324,12 @@ Raw Plasma rows carry 0–1 scores; `_row_score` maps them to the 0–10
 criticality WHIDS expects (`score * 10`, severity fallback). At the finding
 layer everything is 0–10. The scale conversion is unit-tested — a mismatch
 here once caused a default `push` to extract zero indicators.
+
+## Zero-day evidence ladder
+
+`plasma zeroday baseline` learns a bounded causal sketch; `plasma zeroday scan`
+and `plasma watch once` combine surprise, generic motifs, memory proof, honey
+bait, cross-host behavioural vaccines, edge URL-shape anomaly and agent intent
+into ranked candidates. Cold baselines and pure novelty are capped so high
+conviction requires independent corroboration. See [Zero-day evidence
+ladder](zero-day.md).
