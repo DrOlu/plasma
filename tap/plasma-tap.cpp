@@ -464,8 +464,7 @@ int main(int argc, char** argv) {
             std::wstring ename;
             std::vector<std::pair<std::wstring, std::wstring>> props;
             unsigned long long event_pid = record.EventHeader.ProcessId;
-            LARGE_INTEGER ts_li;
-            ts_li.QuadPart = record.EventHeader.TimeStamp;
+            LARGE_INTEGER ts_li = record.EventHeader.TimeStamp;
             std::string ts_iso = IsoFromFT(ts_li);
             if (canonical == L"Microsoft-Windows-Kernel-Network") {
                 const unsigned char* data =
