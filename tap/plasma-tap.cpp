@@ -805,13 +805,13 @@ int main(int argc, char** argv) {
         printf("{\"ok\":false,\"error\":\"trace failed (unknown)\"}\n");
         rc = 3;
     }
-    if (g_tap_dbg) { fclose(g_tap_dbg); g_tap_dbg = nullptr; }
     if (stopper.joinable()) stopper.join();
     if (net_thread.joinable()) {
         krabs::kernel_trace* nt = g_net_trace.load();
         if (nt) { try { nt->stop(); } catch (...) {} }
         net_thread.join();
     }
+    if (g_tap_dbg) { fclose(g_tap_dbg); g_tap_dbg = nullptr; }
     if (rc == 0 && want_network && g_net_trace_failed.load() && enabled.empty()) {
         printf("{\"ok\":false,\"error\":\"network kernel trace failed\"}\n");
         rc = 3;
