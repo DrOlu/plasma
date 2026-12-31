@@ -254,14 +254,34 @@ def assess(root, host_posture=None, skip_host: bool = False,
                          "detail": detail})
         if not targets:
             recommendations.append(
-                "configure blocklist.targets (nginx/haproxy/iis/"
-                "windows_firewall/crowdsec) so blocklist changes reach the "
-                "edge automatically")
+                "configure blocklist.targets (nginx/modsecurity/haproxy/"
+                "haproxy_runtime/iis/windows_firewall/crowdsec/"
+                "crowdsec_lapi/cloudflare/aws_waf) so blocklist changes "
+                "reach the edge automatically")
         elif failing or cfg_errors:
             gaps.append("blocklist push has failing targets or config errors")
             recommendations.append("plasma edge blocklist push --apply")
     except (OSError, ValueError, ImportError) as exc:
         controls.append({"control": "blocklist_push", "state": "unknown",
+                         "detail": str(exc)[:120]})
+    try:
+        from . import selfprotect
+        tamper = selfprotect.status(root, include_binary=False)
+        hardened = bool(tamper.get("hardened"))
+        controls.append({
+            "control": "tamper_protection",
+            "state": "hardened" if hardened else "soft",
+            "detail": ("state root restricted to SYSTEM/Administrators"
+                       if hardened else
+                       "state root allows non-admin writes" if tamper.get("acl", {}).get("non_admin_write")
+                       else "state root ACL not hardened"),
+        })
+        if not hardened:
+            recommendations.append(
+                "plasma selfprotect apply --apply --root <root>   # restrict "
+                "state/config files to SYSTEM/Administrators (reversible)")
+    except (OSError, ValueError, ImportError) as exc:
+        controls.append({"control": "tamper_protection", "state": "unknown",
                          "detail": str(exc)[:120]})
 
     # --- treat ------------------------------------------------------------

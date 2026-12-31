@@ -2926,6 +2926,17 @@ def cmd_tap_collect(args) -> int:
 def cmd_tap_etwti(args) -> int:
     """Report ETW-TI (Threat-Intelligence) eligibility; optional live probe."""
     result = {"status": tap.etwti_status()}
+    if getattr(args, "verify_broker", None):
+        result["broker"] = tap.verify_broker_binary(args.verify_broker)
+    if getattr(args, "ingest", None):
+        if not getattr(args, "events", None):
+            print(json.dumps({"error": "--ingest requires --events"},
+                             indent=2))
+            return 2
+        result["ingest"] = tap.ingest_etwti(
+            args.ingest, args.events,
+            host=_platform.node() or "localhost",
+            max_rows=getattr(args, "max_rows", 5000))
     if getattr(args, "probe", False):
         try:
             seconds = tap.parse_duration(args.for_)
@@ -2963,6 +2974,16 @@ def cmd_tap_etwti(args) -> int:
                         host=_platform.node() or "localhost")
                 result["probe"] = probe
     print(json.dumps(result, indent=2, default=str))
+    if getattr(args, "verify_broker", None):
+        broker = result.get("broker") or {}
+        if not broker.get("ok"):
+            return 1
+        if broker.get("signature_known") and not broker.get("signed"):
+            return 2
+    if getattr(args, "ingest", None):
+        ingested = result.get("ingest") or {}
+        if not ingested.get("ok"):
+            return 2
     if not getattr(args, "probe", False):
         return 0
     probe = result.get("probe") or {}
@@ -3822,6 +3843,83 @@ def cmd_eval_swarm(args) -> int:
     res = evals_swarm.run(args.name)
     _emit(res)
     return 0 if res.get("ok") else 1
+
+
+def _load_bounded_jsonl(path, limit: int = 20000) -> list[dict]:
+    p = Path(path)
+    if not p.exists():
+        raise ValueError(f"file not found: {path}")
+    rows: list[dict] = []
+    lines = p.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    for line in lines[-max(1, int(limit)):]:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def cmd_eval_adversary(args) -> int:
+    from . import adversary
+    try:
+        if args.score:
+            if not args.matches:
+                print(json.dumps({"ok": False, "error": "--score requires --matches"}))
+                return 2
+            rows = _load_bounded_jsonl(args.matches)
+            baseline = (_load_bounded_jsonl(args.baseline)
+                        if args.baseline else None)
+            res = adversary.score(rows, baseline_rows=baseline,
+                                  techniques=args.techniques)
+        elif args.clean:
+            res = adversary.clean(args.run_id, apply=args.apply)
+        else:
+            res = adversary.stage(args.run_id, techniques=args.techniques,
+                                  apply=args.apply)
+    except ValueError as exc:
+        _emit({"ok": False, "error": str(exc)})
+        return 2
+    _emit(res)
+    return 0 if res.get("ok") else 2
+
+
+def cmd_eval_soak(args) -> int:
+    from . import soak
+    try:
+        res = soak.run(count=args.events, rounds=args.rounds, seed=args.seed,
+                       keep_dir=args.keep_dir)
+    except (OSError, ValueError) as exc:
+        _emit({"ok": False, "error": str(exc)[:300]})
+        return 1
+    _emit(res)
+    return 0 if res.get("ok") else 2
+
+
+def cmd_selfprotect_status(args) -> int:
+    from . import selfprotect
+    res = selfprotect.status(args.root, binary=args.binary)
+    _emit(res)
+    return 0 if res.get("ok") else 2
+
+
+def cmd_selfprotect_apply(args) -> int:
+    from . import selfprotect
+    res = selfprotect.apply(args.root, apply=args.apply,
+                            reason=args.reason or "", binary=args.binary)
+    _emit(res)
+    return 0 if res.get("ok") else 2
+
+
+def cmd_selfprotect_undo(args) -> int:
+    from . import selfprotect
+    res = selfprotect.undo(args.root, apply=args.apply,
+                           reason=args.reason or "")
+    _emit(res)
+    return 0 if res.get("ok") else 2
 
 
 def cmd_swarm_scan(args) -> int:
@@ -5167,6 +5265,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="report ETW-TI (Threat-Intelligence) eligibility; optional live probe")
     tpe.add_argument("--probe", action="store_true",
                      help="try a bounded ETW-TI trace and report the result")
+    tpe.add_argument("--verify-broker", default=None, metavar="PATH",
+                     help="inspect a candidate ELAM/PPL ETW-TI broker executable (read-only)")
+    tpe.add_argument("--ingest", default=None, metavar="JSONL",
+                     help="ingest ETW-TI match rows from an external PPL broker")
+    tpe.add_argument("--max-rows", type=int, default=5000,
+                     help="maximum broker rows to ingest (default 5000)")
     tpe.add_argument("--for", dest="for_", default="2s", help="probe window")
     tpe.add_argument("--out-dir", default=None)
     tpe.add_argument("--events", default=None)
@@ -5755,6 +5859,61 @@ def build_parser() -> argparse.ArgumentParser:
     evsw.add_argument("--name", action="append", default=None,
                       help="run only these scenario names (repeatable)")
     evsw.set_defaults(func=cmd_eval_swarm)
+    eva = evls.add_parser(
+        "adversary",
+        help="reversible adversary simulation for kernel ETW rule validation")
+    eva.add_argument("--run-id", default="rt",
+                     help="tag for staged artifacts (letters/digits/_/-)")
+    eva.add_argument("--techniques", default=None,
+                     help="comma list (default all): process_from_temp,"
+                          "process_from_public,file_create_public,"
+                          "file_create_startup,registry_run_key,registry_ifeo,"
+                          "registry_winlogon,registry_service_imagepath,"
+                          "network_port_4444,network_metadata")
+    eva.add_argument("--apply", action="store_true",
+                     help="stage artifacts or run cleanup (default: dry-run)")
+    eva.add_argument("--clean", action="store_true",
+                     help="remove artifacts tagged with --run-id")
+    eva.add_argument("--score", action="store_true",
+                     help="score tap match JSONL against expected rules")
+    eva.add_argument("--matches", default=None,
+                     help="tap matches JSONL captured during staging")
+    eva.add_argument("--baseline", default=None,
+                     help="tap matches JSONL captured on a clean baseline")
+    eva.set_defaults(func=cmd_eval_adversary)
+    evso = evls.add_parser(
+        "soak", help="bounded synthetic soak test for the event-store pipeline")
+    evso.add_argument("--events", type=int, default=20000,
+                      help="number of synthetic events to generate")
+    evso.add_argument("--rounds", type=int, default=3,
+                      help="bounded read/detect rounds")
+    evso.add_argument("--seed", type=int, default=1337)
+    evso.add_argument("--keep-dir", default=None,
+                      help="keep the generated store under this directory")
+    evso.set_defaults(func=cmd_eval_soak)
+
+    sp = sub.add_parser(
+        "selfprotect",
+        help="tamper protection: state-root ACLs/modes, binary baseline, signature status")
+    sps = sp.add_subparsers(dest="selfprotect_action", required=True)
+    _sp_root = "C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma"
+    spst = sps.add_parser("status", help="read-only tamper-protection status")
+    spst.add_argument("--root", default=_sp_root)
+    spst.add_argument("--binary", default=None)
+    spst.set_defaults(func=cmd_selfprotect_status)
+    spap = sps.add_parser(
+        "apply", help="harden state root and record binary baseline (dry-run by default)")
+    spap.add_argument("--root", default=_sp_root)
+    spap.add_argument("--apply", action="store_true")
+    spap.add_argument("--reason", default="")
+    spap.add_argument("--binary", default=None)
+    spap.set_defaults(func=cmd_selfprotect_apply)
+    spun = sps.add_parser(
+        "undo", help="restore the previous state-root ACL/mode (dry-run by default)")
+    spun.add_argument("--root", default=_sp_root)
+    spun.add_argument("--apply", action="store_true")
+    spun.add_argument("--reason", default="")
+    spun.set_defaults(func=cmd_selfprotect_undo)
 
     aud = sub.add_parser("audit", help="agent activity audit (serve + ledger), filterable by session")
     aud.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")

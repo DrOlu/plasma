@@ -665,16 +665,23 @@ registered, whether the current process is an antimalware PPL consumer
 (ProcessProtectionInformation) and whether the account is elevated. With
 --probe it opens a bounded ETW-TI trace (2s default) and reports the
 sidecar's honest result (exit 3 when the session cannot be enabled).
-Use `--providers kernel` for driverless kernel-sourced telemetry now.""",
+Use `--providers kernel` for driverless kernel-sourced telemetry now.
+--verify-broker PATH inspects a candidate ELAM/PPL broker executable
+(SHA-256, Authenticode, EKU) and --ingest JSONL --events FILE validates and
+normalizes ETW-TI match rows from an external PPL broker.""",
     [
         ("Check eligibility", "plasma tap etwti"),
         ("Probe a bounded ETW-TI window", "plasma tap etwti --probe --for 2s"),
+        ("Check a broker binary", "plasma tap etwti --verify-broker C:\\ProgramData\\Plasma\\etwti-broker.exe"),
+        ("Ingest broker matches", "plasma tap etwti --ingest broker.jsonl --events events.jsonl"),
     ],
     safety=LOCAL_WRITE + "; " + PRIVILEGED,
     notes=["ETW-TI rules (allocvm/protectvm/mapview/queueuserapc/setthreadcontext/"
            "readvm/writevm/suspend/driver load) are shipped and match-all on event id.",
            "A PPL-wrapped research consumer (e.g. PPLRunner) can run the same "
-           "tap binary under its signed wrapper; that is not shipped."],
+           "tap binary under its signed wrapper; that is not shipped.",
+           "Broker mode accepts tap-format match JSONL from a signed PPL helper; "
+           "rows from other providers and malformed rows are rejected."],
     see_also=["tap run", "tap list", "trace"],
 ))
 
@@ -719,11 +726,66 @@ _add("state audit", _c(
     "read-only audit of persisted state against the state machines",
     """Inspects state/update.json, enforce-journal.jsonl, blocklist.json,
 inbox.json, jobs/jobs.json, edge-follow-state.json, watch-heartbeat.json,
-edgepush-state.json and indicators.json under --root. Unknown states,
-malformed rows and a broken heartbeat digest chain are reported as issues;
-exit 2 when any issue is found. Never mutates state.""",
+edgepush-state.json, selfprotect-state.json and indicators.json under
+--root. Unknown states, malformed rows and a broken heartbeat digest chain
+are reported as issues; exit 2 when any issue is found. Never mutates
+state.""",
     [("Audit", "plasma state audit --root .plasma")],
     safety=READ_ONLY,
+))
+
+_add("selfprotect", _c(
+    "tamper protection: state-root ACLs/modes, binary baseline, signature status",
+    """Hardens Plasma's own state root and verifies its binary. On Windows the
+root (and bounded contents) are restricted to SYSTEM and BUILTIN\\Administrators
+with inheritance disabled; on POSIX the root is made owner-only (0700/0600).
+The previous ACL SDDL/modes are saved so undo restores them. apply also
+records the current executable's SHA-256 as a baseline and status compares
+the current binary against it and reports Authenticode status on Windows.
+
+All mutations are dry-run by default, journaled to selfprotect-journal.jsonl
+and reversible. Plasma cannot sign itself with an ELAM/EV certificate; the
+signature field reports what is true so CI signing is visible.""",
+    [("Status", "plasma selfprotect status --root .plasma"),
+     ("Preview hardening", "plasma selfprotect apply --root .plasma"),
+     ("Harden", "plasma selfprotect apply --apply --root .plasma --reason baseline"),
+     ("Restore previous ACL", "plasma selfprotect undo --apply --root .plasma")],
+    safety=LOCAL_WRITE + "; dry-run by default, backup + reversible restore",
+    notes=["Windows ACL restriction uses SIDs S-1-5-18 (SYSTEM) and S-1-5-32-544 "
+           "(Administrators), so it works on localized Windows.",
+           "status reports non-admin write access, inherited ACLs, binary hash drift "
+           "and Authenticode status; posture includes a tamper_protection control."],
+    see_also=["selfprotect status", "selfprotect apply", "selfprotect undo", "posture"],
+))
+_add("selfprotect status", _c(
+    "read-only tamper-protection status",
+    """Reports state-root existence, Windows ACL protection/non-admin writers or
+POSIX mode, the recorded binary baseline vs the current SHA-256, and
+Authenticode status on Windows. Exit 0 when hardened and the baseline (if
+recorded) matches; 2 otherwise.""",
+    [("Check default root", "plasma selfprotect status"),
+     ("Check a binary explicitly", "plasma selfprotect status --binary C:\\\\ProgramData\\\\Plasma\\\\plasma.exe")],
+    safety=READ_ONLY,
+))
+_add("selfprotect apply", _c(
+    "harden the state root and record the binary baseline",
+    """Dry-run by default: prints what would be hardened. With --apply captures
+the current ACL SDDLs (Windows) or modes (POSIX), restricts the root and
+bounded contents to SYSTEM/Administrators (or 0700/0600), records the
+executable SHA-256 baseline and verifies the result; if verification fails
+the original ACLs/modes are restored automatically.""",
+    [("Preview", "plasma selfprotect apply --root .plasma"),
+     ("Apply", "plasma selfprotect apply --apply --root .plasma --reason hardening")],
+    safety=HOST_WRITE + "; dry-run by default, backup + verification rollback",
+))
+_add("selfprotect undo", _c(
+    "restore the previous state-root ACL or POSIX mode",
+    """Reads the saved acl_backup from selfprotect-state.json and restores the
+original ACL SDDLs (Windows) or file modes (POSIX), then records restored_at
+and journals the undo.""",
+    [("Preview restore", "plasma selfprotect undo --root .plasma"),
+     ("Restore", "plasma selfprotect undo --apply --root .plasma")],
+    safety=HOST_WRITE + "; dry-run by default, reversible restore",
 ))
 
 _add("trace", _c(
@@ -4097,6 +4159,53 @@ tested like code.""",
     notes=["Schema: [{\"name\": ..., \"argv\": [...], \"expect\": {\"exit_code\": 0, \"contains\": [...], \"json\": {\"a.b\": 1}}}]"],
 ))
 
+_add("eval adversary", _c(
+    "reversible adversary simulation for kernel ETW rule validation",
+    """Stages benign artifacts tagged PlasmaAdversary-<run_id> that exercise
+the kernel ETW rules (temp/public execution, file creation in Public or
+Startup, Run/IFEO/Winlogon/Services registry keys, TCP connection attempts
+to port 4444 and the metadata address), then scores captured tap match rows
+against the expected rules and a clean baseline.
+
+Dry-run by default: prints the PowerShell stage/clean scripts without
+touching the host. With --apply the techniques run on Windows (registry
+persistence techniques need Administrator; others are skipped and reported
+if not elevated). --clean --apply removes every tagged file and key.
+--score reads matches JSONL (and optional --baseline JSONL) and reports
+detection rate, missed techniques, unexpected rules and baseline false
+positives (exit 0 only when every selected technique is detected and the
+baseline is clean).""",
+    [("Preview all techniques", "plasma eval adversary --run-id rt1"),
+     ("Stage on Windows", "plasma eval adversary --run-id rt1 --apply"),
+     ("Score a capture against baseline",
+      "plasma eval adversary --score --run-id rt1 --matches matches.jsonl --baseline base.jsonl"),
+     ("Clean up", "plasma eval adversary --clean --run-id rt1 --apply")],
+    safety=HOST_WRITE + "; dry-run by default; stages only reversible tagged artifacts on Windows",
+    notes=["Techniques: process_from_temp, process_from_public, file_create_public, "
+           "file_create_startup, registry_run_key, registry_ifeo, registry_winlogon, "
+           "registry_service_imagepath, network_port_4444, network_metadata.",
+           "No service is started and no payload leaves the host; the metadata technique "
+           "only attempts a TCP connect with no data.",
+           "Run a baseline tap window before staging to prove low false positives."],
+    see_also=["eval soak", "tap run", "tap list"],
+))
+
+_add("eval soak", _c(
+    "bounded synthetic soak test for the event-store pipeline",
+    """Generates a deterministic JSONL store of --events synthetic rows, then
+runs --rounds bounded read + chain + swarm + edge + incremental-window
+rounds. Reports write rate, store size, per-round seconds, tracemalloc peak
+and window/state sizes, and asserts reads stay within the 5000-row cap so a
+large store never becomes an unbounded lake. Temp directory is removed
+unless --keep-dir is given.""",
+    [("Quick soak", "plasma eval soak --events 20000 --rounds 3"),
+     ("Large-store tail cap", "plasma eval soak --events 100000 --rounds 3")],
+    safety=READ_ONLY + "; writes only a temporary synthetic store",
+    notes=["Default 20,000 events, 3 rounds, seed 1337.",
+           "Exit 2 if any boundedness assertion fails."],
+    see_also=["eval adversary", "store", "watch"],
+))
+
 
 # ---- swarm defence (1.35.0) ------------------------------------------------
 
@@ -4244,13 +4353,16 @@ _add("edge blocklist", _c(
     """A bounded local list of IP/CIDR entries with a TTL (default 60 min),
 refused when the value is invalid, wider than /8, or overlaps the configured
 allowlist (blocklist.allowlist, default config edge.allowlist). Exported in
-the formats an edge device understands: nginx deny, IIS ipSecurity, HAProxy
-src -f, CrowdSec decisions CSV, nftables/ipset, CIDR or JSON.
+the formats an edge device understands: nginx deny, ModSecurity @ipMatch,
+IIS ipSecurity, HAProxy src -f or runtime map, CrowdSec CSV, Cloudflare Lists
+JSON, AWS WAFv2 IPSet JSON, nftables/ipset, CIDR or JSON.
 
 `push` closes the loop: it reconciles the list into configured enforcement
-points (nginx/IIS/Windows firewall/HAProxy/CrowdSec), dry-run by default and
-backed up/reversible. enforce adds automatic block_ip targets here, removes
-them on auto-undo, and re-pushes configured targets in the same loop.""",
+points (nginx/ModSecurity/HAProxy file or runtime socket/IIS/Windows
+firewall/CrowdSec CSV or direct LAPI/Cloudflare Lists/AWS WAFv2), dry-run by
+default and backed up/reversible. enforce adds automatic block_ip targets
+here, removes them on auto-undo, and re-pushes configured targets in the
+same loop.""",
     [("List", "plasma edge blocklist list"),
      ("Add", "plasma edge blocklist add 203.0.113.9 --reason 'edge login' --ttl 30"),
      ("Preview a push", "plasma edge blocklist push"),
@@ -4280,10 +4392,11 @@ _add("edge blocklist remove", _c(
 ))
 _add("edge blocklist export", _c(
     "render the blocklist for an edge device",
-    """Formats: cidr, nginx (deny lines), iis (ipSecurity XML), haproxy (one
-value per line for `src -f`), crowdsec (decisions CSV for `cscli decisions
-import`), nftables (table/sets), ipset (restore script), json. Only active,
-non-allowlisted entries are exported.""",
+    """Formats: cidr, nginx (deny lines), modsecurity (@ipMatch SecRules),
+iis (ipSecurity XML), haproxy (one value per line for `src -f`), crowdsec
+(decisions CSV for `cscli decisions import`), cloudflare (Lists API items
+JSON), aws_waf (WAFv2 IPSet Addresses JSON), nftables (table/sets), ipset
+(restore script), json. Only active, non-allowlisted entries are exported.""",
     [("nginx", "plasma edge blocklist export --format nginx"),
      ("IIS", "plasma edge blocklist export --format iis"),
      ("HAProxy", "plasma edge blocklist export --format haproxy"),
@@ -4299,16 +4412,23 @@ _add("edge blocklist expire", _c(
 _add("edge blocklist push", _c(
     "reconcile the blocklist into configured edge enforcement points",
     """Push the active blocklist to each configured target from
-config.json `blocklist.targets` (nginx, haproxy, crowdsec, windows_firewall,
-iis) — dry-run unless --apply.
+config.json `blocklist.targets` — dry-run unless --apply. Target types:
+nginx, modsecurity, haproxy (src -f file), haproxy_runtime (live HAProxy
+runtime socket map, exact IPs; CIDR entries are reported as skipped),
+crowdsec (CSV via cscli), crowdsec_lapi (direct LAPI decisions),
+windows_firewall, iis, cloudflare (Lists API, managed comment prefix) and
+aws_waf (WAFv2 IPSet, SigV4, optimistic-lock retry; full managed set).
 
-File targets (nginx, haproxy, crowdsec): deterministic content, atomic write,
-backup, optional test_cmd then reload_cmd; any failure restores the previous
-file. windows_firewall reconciles `<rule>*` inbound block rules and verifies
-via Get-NetFirewallAddressFilter; iis applies the ipSecurity diff through
-appcmd and verifies the collection. The kill switch blocks every apply.
-State lives in edgepush-state.json and every apply/restore is journaled in
-edgepush-journal.jsonl under --root.""",
+File targets: deterministic content, atomic write, backup, optional test_cmd
+then reload_cmd; any failure restores the previous file. windows_firewall
+reconciles `<rule>*` inbound block rules and verifies via
+Get-NetFirewallAddressFilter; iis applies the ipSecurity diff through appcmd
+and verifies the collection. Cloud/API targets send only deltas and verify
+after apply; secrets come from api_key/api_token fields, *_file or env vars
+(PLASMA_CROWDSEC_API_KEY, PLASMA_CLOUDFLARE_API_TOKEN, AWS_ACCESS_KEY_ID/
+AWS_SECRET_ACCESS_KEY) and are never written to state or journals. The kill
+switch blocks every apply. State lives in edgepush-state.json and every
+apply/restore is journaled in edgepush-journal.jsonl under --root.""",
     [("Preview all targets", "plasma edge blocklist push"),
      ("Apply one target", "plasma edge blocklist push --target edge-nginx --apply"),
      ("List targets", "plasma edge blocklist targets")],

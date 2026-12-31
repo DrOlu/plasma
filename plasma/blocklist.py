@@ -33,7 +33,7 @@ MIN_PREFIX = 8          # refuse to block anything wider than /8
 
 _FILE = "blocklist.json"
 EXPORT_FORMATS = ("cidr", "nginx", "iis", "json", "haproxy", "crowdsec",
-                  "nftables", "ipset")
+                  "nftables", "ipset", "modsecurity", "cloudflare", "aws_waf")
 
 
 def _now() -> str:
@@ -445,6 +445,30 @@ def export(root, fmt: str = "cidr") -> dict:
             lines.extend(f"add plasma_blocklist6 {v} -exist" for v in v6)
         return {"ok": True, "format": "ipset", "count": len(values),
                 "content": "\n".join(lines) + "\n", "entries": entries}
+    if fmt == "modsecurity":
+        lines = ["# plasma blocklist — ModSecurity SecRule file",
+                 "# include from modsecurity.conf or nginx http block"]
+        for index in range(0, len(values), 100):
+            group = values[index:index + 100]
+            rule_id = 9001001 + index // 100
+            lines.append(
+                'SecRule REMOTE_ADDR "@ipMatch ' + ",".join(group) + '" '
+                f'\"id:{rule_id},phase:1,deny,status:403,log,'
+                "msg:'Plasma blocklist'\"")
+        return {"ok": True, "format": "modsecurity", "count": len(values),
+                "content": "\n".join(lines) + "\n", "entries": entries}
+    if fmt == "cloudflare":
+        items = [{"ip": e["value"],
+                  "comment": f"plasma: {e.get('reason') or 'blocked'}"[:500]}
+                 for e in entries]
+        return {"ok": True, "format": "cloudflare", "count": len(values),
+                "content": json.dumps(items, indent=1), "entries": entries}
+    if fmt == "aws_waf":
+        from .edgeapi import waf_cidr
+        addresses = sorted({waf_cidr(e["value"]) for e in entries})
+        content = json.dumps({"Addresses": addresses}, indent=1)
+        return {"ok": True, "format": "aws_waf", "count": len(addresses),
+                "content": content, "entries": entries}
     return {"ok": False, "error": f"unknown export format: {fmt}",
             "formats": list(EXPORT_FORMATS)}
 

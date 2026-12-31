@@ -207,6 +207,20 @@ def audit(root) -> dict:
         issues.append("edgepush-state.json: targets is not an object")
     observations["edge_push_targets"] = push_info
 
+    # self-protection (tamper hardening) state
+    sp_data, sp_error = _read_json_file(root / "selfprotect-state.json")
+    if sp_error:
+        issues.append(sp_error)
+    elif sp_data is None:
+        observations["self_protect"] = "unhardened"
+    elif not isinstance(sp_data, dict):
+        issues.append("selfprotect-state.json: not an object")
+        observations["self_protect"] = "failed"
+    else:
+        if "acl_backup" in sp_data and not isinstance(sp_data.get("acl_backup"), list):
+            issues.append("selfprotect-state.json: acl_backup is not a list")
+        observations["self_protect"] = lifecycle.selfprotect_state(sp_data)
+
     # indicator bundle, when present at the state root
     indicators_data, ind_error = _read_json_file(root / "indicators.json")
     if ind_error:

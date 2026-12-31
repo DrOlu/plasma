@@ -96,6 +96,18 @@ def load_rules(path) -> list[dict]:
             v = r.get(field, "")
             if "|" in v or "\n" in v:
                 raise ValueError(f"{name}: {field} may not contain '|' or newlines")
+        excludes = r.get("exclude")
+        if excludes is None:
+            excludes = []
+        elif isinstance(excludes, str):
+            excludes = [excludes]
+        if not isinstance(excludes, list):
+            raise ValueError(f"{name}: exclude must be a string or list")  # noqa: TRY004
+        for item in excludes:
+            if not isinstance(item, str) or not item:
+                raise ValueError(f"{name}: exclude entries must be non-empty strings")
+            if any(ch in item for ch in ("|", ";", "\n")):
+                raise ValueError(f"{name}: exclude may not contain '|', ';' or newlines")
     return rules
 
 
@@ -103,10 +115,16 @@ def build_rules_txt(rules: list[dict], out_path) -> int:
     """Render the 7-field pipe format plasma-tap.cpp parses."""
     lines = ["# generated from plasma-tap-rules.json — do not edit by hand"]
     for r in rules:
-        lines.append("|".join([
+        fields = [
             r["name"], r["provider"], str(r["event_id"]),
             r.get("field", ""), r.get("substr", ""), r["severity"], r["technique"],
-        ]))
+        ]
+        excludes = r.get("exclude")
+        if isinstance(excludes, str):
+            excludes = [excludes]
+        if excludes:
+            fields.append(";".join(str(item) for item in excludes))
+        lines.append("|".join(fields))
     Path(out_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(rules)
 
@@ -476,6 +494,197 @@ def etwti_status(runner=None, platform=None, protection_fn=None,
                             "ETW-TI requires an ELAM-signed antimalware PPL "
                             "consumer")
     return status
+
+
+ELAM_EKU_HINT = "1.3.6.1.4.1.311.61.1.1"
+
+
+def _ps_quote(value) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def verify_broker_binary(path, runner=None, platform=None) -> dict:
+    """Inspect a candidate ETW-TI broker executable (read-only).
+
+    Checks existence, SHA-256, Authenticode status and Extended Key Usage
+    OIDs on Windows. An ELAM EKU is only a *candidate* signal: Windows
+    grants PsProtectedSignerAntimalware at load time to binaries signed by
+    Microsoft's ELAM programme; confirm with ``plasma tap etwti`` while the
+    broker runs as a protected service.
+    """
+    plat = sys.platform if platform is None else platform
+    p = Path(path) if path else None
+    info = {
+        "ok": False, "path": str(p) if p else None,
+        "exists": bool(p and p.is_file()), "platform": plat,
+        "sha256": None, "signature_known": False, "signed": False,
+        "signature_status": "unknown", "subject": "", "thumbprint": "",
+        "not_after": "", "eku_oids": [], "elam_candidate": False,
+        "requires": ETWTI_REQUIRES, "hint": ETWTI_HINT,
+    }
+    if not p or not p.is_file():
+        info["error"] = "broker binary not found"
+        return info
+    digest = hashlib.sha256()
+    try:
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        info["sha256"] = digest.hexdigest()
+    except OSError as exc:
+        info["error"] = f"cannot read broker binary: {exc}"
+        return info
+    info["ok"] = True
+    if plat != "win32":
+        info["signature_detail"] = "Authenticode check applies on Windows only"
+        return info
+    probe = runner or _default_probe_runner
+    script = (
+        "$ErrorActionPreference='Stop'; "
+        f"$p = {_ps_quote(p)}; "
+        "$s = Get-AuthenticodeSignature -LiteralPath $p; "
+        "$ekus = @(); if ($s.SignerCertificate) { "
+        "$ekus = @($s.SignerCertificate.EnhancedKeyUsageList | "
+        "ForEach-Object { [string]$_.ObjectId }) }; "
+        "@{exists=$true; status=[string]$s.Status; "
+        "message=[string]$s.StatusMessage; "
+        "subject=if ($s.SignerCertificate) { [string]$s.SignerCertificate.Subject } else { '' }; "
+        "thumbprint=if ($s.SignerCertificate) { [string]$s.SignerCertificate.Thumbprint } else { '' }; "
+        "not_after=if ($s.SignerCertificate) { $s.SignerCertificate.NotAfter.ToString('o') } else { '' }; "
+        "eku_oids=$ekus} | ConvertTo-Json -Compress -Depth 4"
+    )
+    res = probe(["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-Command", script], 30) or {}
+    stdout = str(res.get("stdout") or "").strip()
+    parsed = None
+    try:
+        parsed = json.loads(stdout)
+    except json.JSONDecodeError:
+        for line in reversed(stdout.splitlines()):
+            try:
+                parsed = json.loads(line.strip())
+                break
+            except json.JSONDecodeError:
+                continue
+    if int(res.get("rc") if res.get("rc") is not None else 1) != 0 or not isinstance(parsed, dict):
+        info["signature_detail"] = (
+            str(res.get("stderr") or "").strip()[:200]
+            or "signature check produced no JSON")
+        return info
+    info["signature_known"] = True
+    info["signature_status"] = str(parsed.get("status") or "unknown")
+    info["signed"] = info["signature_status"].lower() == "valid"
+    info["signature_detail"] = str(parsed.get("message") or "")[:240]
+    info["subject"] = str(parsed.get("subject") or "")
+    info["thumbprint"] = str(parsed.get("thumbprint") or "")
+    info["not_after"] = str(parsed.get("not_after") or "")
+    ekus = parsed.get("eku_oids")
+    if isinstance(ekus, str):
+        ekus = [ekus]
+    info["eku_oids"] = [str(oid) for oid in (ekus or []) if oid]
+    info["elam_candidate"] = bool(info["signed"] and ELAM_EKU_HINT in info["eku_oids"])
+    if not info["signed"]:
+        info["hint"] = ("binary is not validly Authenticode-signed; ETW-TI "
+                        "requires an ELAM-signed antimalware PPL consumer")
+    elif info["elam_candidate"]:
+        info["hint"] = ("signed with the ELAM EKU candidate — register it as "
+                        "a protected service and confirm with `plasma tap "
+                        "etwti` while running")
+    else:
+        info["hint"] = ("binary is signed but lacks the ELAM EKU; ETW-TI "
+                        "still requires Microsoft ELAM signing and PPL")
+    return info
+
+
+def ingest_etwti(broker_path, events_path, host: str = "localhost",
+                 max_rows: int = 5000) -> dict:
+    """Validate and normalize ETW-TI match rows from an external broker.
+
+    The broker contract is the tap match JSONL schema with provider
+    ``Microsoft-Windows-Threat-Intelligence`` (or alias ``etwti``). Rows
+    from other providers, malformed JSON and rows without a rule name are
+    rejected; output is the normal PlasmaEvent JSONL with content dedupe.
+    """
+    matches = Path(broker_path)
+    if not matches.exists():
+        return {"ok": False, "error": f"no broker file: {matches}"}
+    events = Path(events_path)
+    max_rows = max(1, int(max_rows))
+
+    def _digest(payload: str) -> str:
+        return hashlib.sha256(payload.encode()).hexdigest()
+
+    existing = set()
+    if events.exists():
+        for ln in events.read_text(encoding="utf-8-sig",
+                                   errors="replace").splitlines():
+            if not ln.strip():
+                continue
+            try:
+                row = json.loads(ln)
+                existing.add(_digest(json.dumps(row, ensure_ascii=False,
+                                                sort_keys=True)))
+            except json.JSONDecodeError:
+                existing.add(_digest(ln.strip()))
+    written = already = rejected = unparsable = accepted = 0
+    truncated = False
+    events.parent.mkdir(parents=True, exist_ok=True)
+    from . import agentstate
+    agentstate.ensure_trailing_newline(events)
+    with events.open("a", encoding="utf-8") as out, matches.open(
+            "r", encoding="utf-8-sig", errors="replace") as fh:
+        for index, raw in enumerate(fh):
+                if index >= max_rows:
+                    truncated = True
+                    break
+                if len(raw) > 1_000_000:
+                    unparsable += 1
+                    continue
+                if not raw.strip():
+                    continue
+                try:
+                    row = json.loads(raw)
+                except json.JSONDecodeError:
+                    unparsable += 1
+                    continue
+                if not isinstance(row, dict):
+                    unparsable += 1
+                    continue
+                alias = _provider_alias(row.get("provider"))
+                rule = str(row.get("rule") or "").strip()
+                props = row.get("props")
+                if alias != "etwti" or not rule or (
+                        props is not None and not isinstance(props, dict)):
+                    rejected += 1
+                    continue
+                try:
+                    event_id = int(row.get("event_id") or 0)
+                except (TypeError, ValueError):
+                    rejected += 1
+                    continue
+                if event_id <= 0:
+                    rejected += 1
+                    continue
+                if props is None:
+                    row = dict(row, props={})
+                accepted += 1
+                event = normalize_match(row, host=host)
+                payload = json.dumps(event, ensure_ascii=False, sort_keys=True)
+                digest = _digest(payload)
+                if digest in existing:
+                    already += 1
+                    continue
+                out.write(payload + "\n")
+                existing.add(digest)
+                written += 1
+    return {
+        "ok": bool(accepted > 0 or written + already > 0),
+        "broker": "etwti", "provider": ETWTI_PROVIDER,
+        "accepted": accepted, "rejected": rejected,
+        "unparsable": unparsable, "written": written,
+        "already_present": already, "truncated": truncated,
+        "events": str(events),
+    }
 
 
 def collect(matches_path, events_path, host: str = "localhost") -> dict:

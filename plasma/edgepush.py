@@ -2,10 +2,12 @@
 
 Closing the loop on an edge node means a finding that names a source address
 does not stop at ``blocklist.json``: the active entries are reconciled into
-the local enforcement point that actually sees traffic — nginx ``deny``,
-HAProxy ``src -f``, IIS ``ipSecurity`` (appcmd), Windows Firewall
-(``PlasmaBlocklist*`` rules) or CrowdSec decisions CSV (``cscli decisions
-import``). Everything stays on-box and bounded: no cloud, no raw log lake.
+the enforcement point that actually sees traffic — nginx ``deny``, ModSecurity
+``@ipMatch`` rules, HAProxy ``src -f`` file or live runtime map, IIS
+``ipSecurity`` (appcmd), Windows Firewall (``PlasmaBlocklist*`` rules),
+CrowdSec decisions CSV or direct LAPI alerts, Cloudflare IP Lists, and AWS
+WAFv2 IPSets. Requests stay bounded and deterministic: no raw log lake; cloud
+targets are opt-in and send only the blocklist delta.
 
 Guarantees:
 
@@ -34,11 +36,26 @@ Targets are configured in ``config.json``::
            "reload_cmd": ["nginx", "-s", "reload"]},
           {"name": "edge-haproxy", "type": "haproxy",
            "path": "/etc/haproxy/plasma-blocklist.lst"},
+          {"name": "haproxy-live", "type": "haproxy_runtime",
+           "socket": "/var/run/haproxy/admin.sock",
+           "map": "/etc/haproxy/plasma-blocklist.map"},
+          {"name": "waf-modsec", "type": "modsecurity",
+           "path": "/etc/nginx/modsec/plasma-blocklist.conf",
+           "test_cmd": ["nginx", "-t"],
+           "reload_cmd": ["nginx", "-s", "reload"]},
           {"name": "host-fw", "type": "windows_firewall",
            "rule": "PlasmaBlocklist"},
           {"name": "iis", "type": "iis"},
           {"name": "crowdsec", "type": "crowdsec",
-           "path": "C:\\ProgramData\\Plasma\\crowdsec-decisions.csv"}
+           "path": "C:\\ProgramData\\Plasma\\crowdsec-decisions.csv"},
+          {"name": "crowdsec-lapi", "type": "crowdsec_lapi",
+           "url": "http://127.0.0.1:8080",
+           "api_key_env": "PLASMA_CROWDSEC_API_KEY"},
+          {"name": "cf-list", "type": "cloudflare",
+           "account_id": "...", "list_id": "...",
+           "api_token_env": "PLASMA_CLOUDFLARE_API_TOKEN"},
+          {"name": "aws-waf", "type": "aws_waf",
+           "region": "us-east-1", "ipset_name": "...", "ipset_id": "..."}
         ]
       }
     }
@@ -56,16 +73,20 @@ import socket
 import subprocess
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
-from . import agentstate, blocklist
+from . import agentstate, blocklist, edgeapi
 
 SCHEMA = 1
 STATE_FILE = "edgepush-state.json"
 JOURNAL_FILE = "edgepush-journal.jsonl"
 BACKUP_DIR = "edgepush-backups"
-TARGET_TYPES = ("windows_firewall", "nginx", "haproxy", "iis", "crowdsec")
-FILE_RENDERERS = ("nginx", "haproxy", "crowdsec")
+TARGET_TYPES = ("windows_firewall", "nginx", "haproxy", "haproxy_runtime",
+                "modsecurity", "iis", "crowdsec", "crowdsec_lapi",
+                "cloudflare", "aws_waf")
+FILE_RENDERERS = ("nginx", "haproxy", "crowdsec", "modsecurity")
+REMOTE_TARGETS = ("haproxy_runtime", "crowdsec_lapi", "cloudflare", "aws_waf")
 DEFAULT_RULE = "PlasmaBlocklist"
 DEFAULT_CHUNK = 100
 DEFAULT_TIMEOUT = 30
@@ -161,6 +182,35 @@ def configured_targets(root):
         if ttype in FILE_RENDERERS and not str(item.get("path") or "").strip():
             errors.append(f"{name}: {ttype} target needs 'path'")
             continue
+        if ttype == "haproxy_runtime" and (
+                not str(item.get("socket") or "").strip()
+                or not str(item.get("map") or "").strip()):
+            errors.append(f"{name}: haproxy_runtime target needs 'socket' and 'map'")
+            continue
+        if ttype == "crowdsec_lapi":
+            url = str(item.get("url") or "").strip()
+            parsed = urllib.parse.urlsplit(url) if url else None
+            if (not parsed or parsed.scheme not in ("http", "https")
+                    or not parsed.netloc):
+                errors.append(f"{name}: crowdsec_lapi target needs http(s) 'url'")
+                continue
+        if ttype == "cloudflare" and (
+                not str(item.get("account_id") or "").strip()
+                or not str(item.get("list_id") or "").strip()):
+            errors.append(
+                f"{name}: cloudflare target needs 'account_id' and 'list_id'")
+            continue
+        if ttype == "aws_waf":
+            if (not str(item.get("ipset_name") or "").strip()
+                    or not str(item.get("ipset_id") or "").strip()
+                    or not str(item.get("region") or "").strip()):
+                errors.append(
+                    f"{name}: aws_waf target needs 'region', 'ipset_name' and 'ipset_id'")
+                continue
+            scope = str(item.get("scope") or "REGIONAL").strip().upper()
+            if scope not in ("REGIONAL", "CLOUDFRONT"):
+                errors.append(f"{name}: aws_waf scope must be REGIONAL or CLOUDFRONT")
+                continue
         target = dict(item)
         target["type"] = ttype
         target["name"] = name
@@ -181,6 +231,15 @@ def configured_targets(root):
         target["reload_cmd"] = (_expand_cmd(item["reload_cmd"])
                                 if "reload_cmd" in item
                                 else _default_reload_cmd(ttype, target))
+        if ttype == "cloudflare":
+            target["comment_prefix"] = str(
+                item.get("comment_prefix") or "plasma")[:40] or "plasma"
+        if ttype == "crowdsec_lapi":
+            target["scenario"] = str(
+                item.get("scenario") or "plasma/edge/blocklist")[:120]
+            target["origin"] = str(item.get("origin") or "plasma")[:80]
+        if ttype == "aws_waf":
+            target["scope"] = str(item.get("scope") or "REGIONAL").strip().upper()
         seen.add(name)
         targets.append(target)
     return targets, errors
@@ -275,6 +334,18 @@ def render(target: dict, entries: list[dict]) -> str:
         return "".join(f"{value}\n" for value in values)
     if ttype == "crowdsec":
         return blocklist.crowdsec_csv(entries)
+    if ttype == "modsecurity":
+        lines = [(f"# plasma blocklist - managed by plasma edge blocklist push "
+                  f"({len(values)} entries; do not edit)")]
+        chunk = max(1, int(target.get("chunk_size") or DEFAULT_CHUNK))
+        for index in range(0, len(values), chunk):
+            group = values[index:index + chunk]
+            rule_id = 9001001 + index // chunk
+            lines.append(
+                'SecRule REMOTE_ADDR "@ipMatch ' + ",".join(group) + '" '
+                f'\"id:{rule_id},phase:1,deny,status:403,log,'
+                "msg:'Plasma blocklist'\"")
+        return "\n".join(lines) + "\n"
     return ""
 
 
@@ -325,6 +396,104 @@ def _powershell_argv(script: str) -> list[str]:
 
 def _ps_quote(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
+
+
+def _resolve_secret(target: dict, field: str, env_field: str,
+                    file_field: str, default_env: str) -> str:
+    literal = str(target.get(field) or "").strip()
+    if literal:
+        return literal
+    file_path = str(target.get(file_field) or "").strip()
+    if file_path:
+        try:
+            value = Path(file_path).read_text(encoding="utf-8-sig").strip()
+            if value:
+                return value
+        except OSError:
+            pass
+    env_name = str(target.get(env_field) or default_env).strip() or default_env
+    return str(os.environ.get(env_name) or "").strip()
+
+
+def _client_for(target: dict, clients=None):
+    if isinstance(clients, dict) and target["name"] in clients:
+        return clients[target["name"]]
+    ttype = target["type"]
+    if ttype == "haproxy_runtime":
+        return edgeapi.HaproxyRuntime(
+            target["socket"], target["map"], target["timeout"])
+    if ttype == "crowdsec_lapi":
+        key = _resolve_secret(target, "api_key", "api_key_env",
+                              "api_key_file", "PLASMA_CROWDSEC_API_KEY")
+        if not key:
+            raise edgeapi.EdgeApiError(
+                "CrowdSec API key not configured (set api_key, api_key_file "
+                "or PLASMA_CROWDSEC_API_KEY)")
+        return edgeapi.CrowdSecLapi(
+            target["url"], key, target.get("scenario") or
+            "plasma/edge/blocklist", timeout=target["timeout"],
+            origin=target.get("origin") or "plasma")
+    if ttype == "cloudflare":
+        token = _resolve_secret(target, "api_token", "api_token_env",
+                                "api_token_file",
+                                "PLASMA_CLOUDFLARE_API_TOKEN")
+        if not token:
+            raise edgeapi.EdgeApiError(
+                "Cloudflare API token not configured (set api_token, "
+                "api_token_file or PLASMA_CLOUDFLARE_API_TOKEN)")
+        return edgeapi.CloudflareList(
+            target["account_id"], target["list_id"], token,
+            base_url=target.get("base_url") or
+            "https://api.cloudflare.com/client/v4",
+            timeout=target["timeout"],
+            comment_prefix=target.get("comment_prefix") or "plasma")
+    if ttype == "aws_waf":
+        return edgeapi.AwsWafIpSet(
+            target["ipset_name"], target["ipset_id"], target["region"],
+            scope=target.get("scope") or "REGIONAL",
+            endpoint=target.get("endpoint"), timeout=target["timeout"])
+    raise edgeapi.EdgeApiError(f"no remote client for target type {ttype}")
+
+
+def _haproxy_exact(values) -> tuple[list[str], list[str]]:
+    exact, skipped = [], []
+    for value in values:
+        text = str(value)
+        if "/" in text:
+            skipped.append(text)
+        elif text not in exact:
+            exact.append(text)
+    return exact, skipped
+
+
+def _decision_query_ip(value: str) -> str:
+    text = str(value or "").strip()
+    if "/" in text:
+        try:
+            return str(ipaddress.ip_network(text, strict=False).network_address)
+        except ValueError:
+            return text
+    return text
+
+
+def _decision_matches(row: dict, value: str) -> bool:
+    raw = str(row.get("value") or "").strip()
+    if not raw:
+        return False
+    try:
+        row_net = ipaddress.ip_network(raw, strict=False)
+        want_net = ipaddress.ip_network(str(value), strict=False)
+    except ValueError:
+        return raw == str(value)
+    if row_net.version != want_net.version:
+        return False
+    if str(row.get("scope") or "").lower() == "ip" and "/" not in str(value):
+        return row_net.network_address == want_net.network_address
+    return want_net.subnet_of(row_net)
+
+
+def _entry_ids(row: dict):
+    return row.get("id") if row.get("id") not in (None, "") else row.get("ID")
 
 
 # ---------------------------------------------------------------------------
@@ -546,7 +715,8 @@ def _entries(root) -> list[dict]:
     return blocklist.list_entries(root)["entries"]
 
 
-def _verify_api(target: dict, run, desired: list[str], prev_state: dict) -> dict:
+def _verify_api(target: dict, run, desired: list[str], prev_state: dict,
+                clients=None) -> dict:
     ttype = target["type"]
     timeout = target["timeout"]
     if ttype == "windows_firewall":
@@ -582,10 +752,69 @@ def _verify_api(target: dict, run, desired: list[str], prev_state: dict) -> dict
             return {"state": "drifted", "actual": len(actual),
                     "missing": missing[:10], "extra": lingering[:10]}
         return {"state": "in_sync", "actual": len(actual)}
+    try:
+        client = _client_for(target, clients)
+        if ttype == "haproxy_runtime":
+            exact, skipped = _haproxy_exact(desired)
+            actual = set(client.show_map().keys())
+            wanted = set(exact)
+            prev_exact, _ = _haproxy_exact(
+                prev_state.get("applied") if isinstance(
+                    prev_state.get("applied"), list) else [])
+            missing = sorted(wanted - actual)
+            lingering = sorted((set(prev_exact) - wanted) & actual)
+            base = {"actual": len(actual), "skipped_cidrs": len(skipped)}
+            if missing or lingering:
+                return {"state": "drifted", "missing": missing[:10],
+                        "extra": lingering[:10], **base}
+            return {"state": "in_sync", **base}
+        if ttype == "crowdsec_lapi":
+            managed_desired = 0
+            missing = []
+            for value in desired:
+                rows = [row for row in client.managed_decisions(
+                            _decision_query_ip(value))
+                        if _decision_matches(row, value)]
+                if rows:
+                    managed_desired += 1
+                else:
+                    missing.append(value)
+            applied = prev_state.get("applied") if isinstance(
+                prev_state.get("applied"), list) else []
+            lingering = []
+            for value in applied:
+                if value in desired:
+                    continue
+                rows = [row for row in client.managed_decisions(
+                            _decision_query_ip(value))
+                        if _decision_matches(row, value)]
+                if rows:
+                    lingering.append(value)
+            if missing or lingering:
+                return {"state": "drifted", "actual": managed_desired,
+                        "missing": missing[:10], "extra": lingering[:10]}
+            return {"state": "in_sync", "actual": managed_desired}
+        if ttype == "cloudflare":
+            summary = client.summary(
+                [{"value": value} for value in desired])
+            if summary["missing"] or summary["extra"]:
+                return {"state": "drifted", "actual": summary["actual"],
+                        "missing": summary["missing"][:10],
+                        "extra": summary["extra"][:10]}
+            return {"state": "in_sync", "actual": summary["actual"]}
+        if ttype == "aws_waf":
+            summary = client.summary(desired)
+            if summary["missing"] or summary["extra"]:
+                return {"state": "drifted", "actual": summary["actual"],
+                        "missing": summary["missing"][:10],
+                        "extra": summary["extra"][:10]}
+            return {"state": "in_sync", "actual": summary["actual"]}
+    except edgeapi.EdgeApiError as exc:
+        return {"state": "error", "detail": str(exc)[:240]}
     return {"state": "unknown", "detail": f"no verifier for {ttype}"}
 
 
-def verify(root, targets=None, runner=None) -> dict:
+def verify(root, targets=None, runner=None, clients=None) -> dict:
     """Compare each configured target with the current active blocklist."""
     root = Path(root)
     configured, errors = configured_targets(root)
@@ -616,7 +845,7 @@ def verify(root, targets=None, runner=None) -> dict:
                              "desired_hash": _hash(content)[:16],
                              "actual_hash": _hash(actual or "")[:16]})
         else:
-            check = _verify_api(target, run, desired, prev)
+            check = _verify_api(target, run, desired, prev, clients=clients)
             item.update(check)
         results.append(item)
     ok = (not errors) and all(item.get("state") == "in_sync" for item in results)
@@ -651,11 +880,40 @@ def _record_from(target: dict, prev: dict) -> dict:
         "backup": prev.get("backup"),
         "backup_existed": prev.get("backup_existed"),
     }
-    if target["type"] in FILE_RENDERERS:
-        record["path"] = target["path"]
-    elif target["type"] == "windows_firewall":
-        record["rule"] = target["rule"]
+    _identify_target(record, target)
     return record
+
+
+def _safe_url(url) -> str:
+    try:
+        parsed = urllib.parse.urlsplit(str(url or ""))
+        host = parsed.hostname or ""
+        if parsed.port:
+            host = f"{host}:{parsed.port}"
+        return f"{parsed.scheme}://{host}" if parsed.scheme and host else ""
+    except ValueError:
+        return ""
+
+
+def _identify_target(record: dict, target: dict) -> None:
+    ttype = target["type"]
+    if ttype in FILE_RENDERERS:
+        record["path"] = target["path"]
+    elif ttype == "windows_firewall":
+        record["rule"] = target["rule"]
+    elif ttype == "haproxy_runtime":
+        record["socket"] = target["socket"]
+        record["map"] = target["map"]
+    elif ttype == "crowdsec_lapi":
+        record["url"] = _safe_url(target["url"])
+    elif ttype == "cloudflare":
+        record["account_id"] = target["account_id"]
+        record["list_id"] = target["list_id"]
+    elif ttype == "aws_waf":
+        record["region"] = target["region"]
+        record["ipset_name"] = target["ipset_name"]
+        record["ipset_id"] = target["ipset_id"]
+        record["scope"] = target.get("scope") or "REGIONAL"
 
 
 def _push_file(root, target, entries, desired, prev_state, run, apply, reason,
@@ -780,6 +1038,166 @@ def _push_file(root, target, entries, desired, prev_state, run, apply, reason,
             "content_hash": content_hash[:16], **base_item}
 
 
+def _remote_fail(root, target, prev_state, error, reason, trigger, base_item,
+                 action="apply", steps=None):
+    name = target["name"]
+    ttype = target["type"]
+    record = _record_from(target, prev_state)
+    record.update({"ok": False, "error": error, "last_attempt_at": _now()})
+    if steps:
+        record["steps"] = steps
+    _update_state(root, name, record)
+    jrow = {"target": name, "type": ttype, "action": action, "ok": False,
+            "error": error, "reason": reason, "trigger": trigger}
+    if steps:
+        jrow["steps"] = steps
+    _append_journal(root, jrow)
+    out = {"ok": False, "status": "failed", "error": error, **base_item}
+    if steps:
+        out["steps"] = steps
+    return out
+
+
+def _push_remote(root, target, entries, desired, prev_state, apply, reason,
+                 trigger, clients=None):
+    name = target["name"]
+    ttype = target["type"]
+    prev_applied = (prev_state.get("applied")
+                    if isinstance(prev_state.get("applied"), list) else [])
+    added, removed = _diff_values(desired, prev_applied)
+    base_item = {"name": name, "type": ttype, "entries": len(desired),
+                 "added_count": len(added), "removed_count": len(removed),
+                 "added": added[:50], "removed": removed[:50]}
+    if ttype == "haproxy_runtime":
+        _, skipped = _haproxy_exact(desired)
+        if skipped:
+            base_item["skipped_cidrs"] = len(skipped)
+    if not apply:
+        # Dry-run is state-only: no network call, no secret required.
+        return {"ok": True, "status": "dry-run",
+                "changed": bool(added or removed),
+                "in_sync": not added and not removed,
+                "plan": {"add": added[:50], "remove": removed[:50]},
+                "commands": [], **base_item}
+    try:
+        client = _client_for(target, clients)
+    except edgeapi.EdgeApiError as exc:
+        return _remote_fail(root, target, prev_state, str(exc), reason,
+                            trigger, base_item)
+    steps = []
+    try:
+        if ttype == "haproxy_runtime":
+            exact, skipped = _haproxy_exact(desired)
+            actual = set(client.show_map().keys())
+            wanted = set(exact)
+            prev_exact, _ = _haproxy_exact(prev_applied)
+            missing = [v for v in exact if v not in actual]
+            stale = [v for v in prev_exact if v not in wanted and v in actual]
+            for value in missing:
+                client.add(value, "1")
+                steps.append({"op": "add", "key": value, "ok": True})
+            for value in stale:
+                client.delete(value)
+                steps.append({"op": "del", "key": value, "ok": True})
+            changed = bool(missing or stale)
+            applied_values = exact
+            if skipped:
+                base_item["skipped_cidrs"] = len(skipped)
+        elif ttype == "cloudflare":
+            summary = client.sync(entries)
+            steps.append({"op": "sync", "created": summary["created"],
+                          "deleted": summary["deleted"]})
+            if summary["missing"] or summary["extra"]:
+                raise edgeapi.EdgeApiError(
+                    "Cloudflare verification failed: "
+                    f"missing={len(summary['missing'])} "
+                    f"extra={len(summary['extra'])}")
+            changed = bool(summary["created"] or summary["deleted"])
+            applied_values = desired
+        elif ttype == "crowdsec_lapi":
+            created = deleted = 0
+            desired_set = [str(v) for v in desired]
+            for entry in entries:
+                value = str(entry.get("value") or "")
+                rows = [row for row in client.managed_decisions(
+                            _decision_query_ip(value))
+                        if _decision_matches(row, value)]
+                if not rows:
+                    client.create_alert(entry)
+                    created += 1
+            for value in prev_applied:
+                value = str(value)
+                if value in desired_set:
+                    continue
+                rows = [row for row in client.managed_decisions(
+                            _decision_query_ip(value))
+                        if _decision_matches(row, value)]
+                for row in rows:
+                    if client.delete_decision(_entry_ids(row)):
+                        deleted += 1
+            steps.append({"op": "sync", "created": created,
+                          "deleted": deleted})
+            changed = bool(created or deleted)
+            applied_values = desired
+        elif ttype == "aws_waf":
+            current = client.get()
+            before = sorted(str(a) for a in current.get("addresses") or [])
+            wanted = client.desired(desired)
+            changed = before != wanted
+            if changed:
+                result = client.sync(desired, current=current)
+                steps.append({"op": "update", "changed": True,
+                              "addresses": len(wanted)})
+                _ = result
+            else:
+                steps.append({"op": "update", "changed": False,
+                              "addresses": len(wanted)})
+            applied_values = desired
+        else:
+            raise edgeapi.EdgeApiError(f"unsupported remote target {ttype}")
+        check = _verify_api(target, None, desired,
+                            {"applied": applied_values},
+                            clients={target["name"]: client})
+        if check.get("state") != "in_sync":
+            error = ("verification failed: " + json.dumps(
+                {k: v for k, v in check.items() if k != "state"}))
+            return _remote_fail(root, target, prev_state, error, reason,
+                                trigger, base_item, steps=steps)
+        if not changed and prev_state.get("ok") and prev_applied == applied_values:
+            record = _record_from(target, prev_state)
+            record.update({"ok": True, "error": None, "in_sync": True,
+                           "entries": len(desired), "applied": applied_values,
+                           "checked_at": _now(), "steps": steps})
+            if base_item.get("skipped_cidrs"):
+                record["skipped_cidrs"] = base_item["skipped_cidrs"]
+            _update_state(root, name, record)
+            return {"ok": True, "status": "in_sync", "changed": False,
+                    "in_sync": True, "steps": steps, **base_item}
+        record = {
+            "type": ttype, "ok": True, "error": None, "in_sync": True,
+            "entries": len(desired), "applied": applied_values,
+            "previous_applied": prev_applied,
+            "content_hash": _hash("\n".join(applied_values)),
+            "backup": None, "backup_existed": False,
+            "applied_at": _now(), "steps": steps,
+        }
+        if base_item.get("skipped_cidrs"):
+            record["skipped_cidrs"] = base_item["skipped_cidrs"]
+        _identify_target(record, target)
+        _update_state(root, name, record)
+        _append_journal(root, {
+            "target": name, "type": ttype, "action": "apply", "ok": True,
+            "added": added[:50], "added_count": len(added),
+            "removed": removed[:50], "removed_count": len(removed),
+            "entries": len(desired), "reason": reason, "trigger": trigger,
+            "steps": steps})
+        return {"ok": True, "status": "applied", "changed": True,
+                "in_sync": True, "steps": steps, **base_item}
+    except edgeapi.EdgeApiError as exc:
+        return _remote_fail(root, target, prev_state, str(exc)[:400], reason,
+                            trigger, base_item, steps=steps)
+
+
 def _push_api(root, target, desired, prev_state, run, apply, reason, trigger):
     name = target["name"]
     ttype = target["type"]
@@ -863,7 +1281,7 @@ def _push_api(root, target, desired, prev_state, run, apply, reason, trigger):
 
 
 def push(root, apply: bool = False, targets=None, runner=None, reason: str = "",
-         trigger: str = "manual") -> dict:
+         trigger: str = "manual", clients=None) -> dict:
     """Reconcile configured blocklist targets (dry-run unless ``apply``)."""
     root = Path(root)
     configured, errors = configured_targets(root)
@@ -891,9 +1309,12 @@ def push(root, apply: bool = False, targets=None, runner=None, reason: str = "",
         if target["type"] in FILE_RENDERERS:
             item = _push_file(root, target, entries, desired, prev_state,
                               run, apply, reason, trigger)
-        else:
+        elif target["type"] in ("windows_firewall", "iis"):
             item = _push_api(root, target, desired, prev_state, run, apply,
                              reason, trigger)
+        else:
+            item = _push_remote(root, target, entries, desired, prev_state,
+                                apply, reason, trigger, clients=clients)
         results.append(item)
         if apply:
             state = _load_state(root)
@@ -907,7 +1328,7 @@ def push(root, apply: bool = False, targets=None, runner=None, reason: str = "",
             "results": results, "errors": errors, "targets": len(results)}
 
 
-def auto_sync(root, reason: str = "auto", runner=None) -> dict:
+def auto_sync(root, reason: str = "auto", runner=None, clients=None) -> dict:
     """Push automatically when targets are configured (used by enforce).
 
     Returns ``skipped: True`` when no targets exist so callers never fail on
@@ -918,8 +1339,44 @@ def auto_sync(root, reason: str = "auto", runner=None) -> dict:
         return {"ok": True, "skipped": True, "configured": 0,
                 "reason": "no blocklist targets configured"}
     result = push(root, apply=True, runner=runner, reason=reason,
-                  trigger="auto")
+                  trigger="auto", clients=clients)
     result["skipped"] = False
+    return result
+
+
+def _restore_remote(root, target, previous, current, clients=None):
+    """Restore a remote/socket target to its previous applied value list."""
+    entries = []
+    ttl = max(1, int(target.get("restore_ttl_minutes") or 60))
+    expires = time.time() + ttl * 60
+    for value in previous:
+        entries.append({"value": str(value), "reason": "restored",
+                        "expires_epoch": expires})
+    prev_state = {"applied": current if isinstance(current, list) else [],
+                  "ok": True, "type": target["type"]}
+    result = _push_remote(root, target, entries, [str(v) for v in previous],
+                          prev_state, True, "restore", "restore",
+                          clients=clients)
+    if not result.get("ok"):
+        return result
+    name = target["name"]
+    state = _load_state(root)
+    record = state["targets"].get(name)
+    if not isinstance(record, dict):
+        record = {}
+    record = dict(record)
+    applied = record.get("applied") if isinstance(record.get("applied"), list) else list(previous)
+    record.update({
+        "ok": True, "error": None, "restored_at": _now(),
+        "applied": applied, "previous_applied": current,
+        "entries": len(applied),
+    })
+    _identify_target(record, target)
+    _update_state(root, name, record)
+    _append_journal(root, {"target": name, "type": target["type"],
+                           "action": "restore", "ok": True,
+                           "entries": len(applied), "trigger": "restore"})
+    result["status"] = "restored"
     return result
 
 
@@ -927,7 +1384,7 @@ def auto_sync(root, reason: str = "auto", runner=None) -> dict:
 # restore
 # ---------------------------------------------------------------------------
 
-def restore(root, target=None, apply: bool = False, runner=None) -> dict:
+def restore(root, target=None, apply: bool = False, runner=None, clients=None) -> dict:
     """Put the previous applied state back (file backup or previous list)."""
     root = Path(root)
     configured, errors = configured_targets(root)
@@ -1049,6 +1506,13 @@ def restore(root, target=None, apply: bool = False, runner=None) -> dict:
         if not isinstance(previous, list):
             previous = []
         current = prev.get("applied") if isinstance(prev.get("applied"), list) else []
+        if ttype in REMOTE_TARGETS:
+            restored = _restore_remote(root, item, previous, current,
+                                       clients=clients)
+            restored.setdefault("name", name)
+            restored.setdefault("type", ttype)
+            results.append(restored)
+            continue
         if ttype == "windows_firewall":
             script = firewall_apply_script(item["rule"], previous,
                                            item["chunk_size"])
@@ -1121,10 +1585,7 @@ def targets_status(root) -> dict:
             if isinstance(record.get("applied"), list) else 0,
             "backup": record.get("backup"),
         }
-        if target["type"] in FILE_RENDERERS:
-            item["path"] = target["path"]
-        elif target["type"] == "windows_firewall":
-            item["rule"] = target["rule"]
+        _identify_target(item, target)
         items.append(item)
     return {"ok": not errors, "count": len(items), "targets": items,
             "errors": errors}

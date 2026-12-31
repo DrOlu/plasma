@@ -173,6 +173,18 @@ EDGE_PUSH_TARGET = Machine(
     },
 )
 
+SELF_PROTECT = Machine(
+    name="self_protect",
+    states=("unhardened", "hardened", "restoring", "failed"),
+    initial="unhardened",
+    transitions={
+        "unhardened": ("hardened", "failed"),
+        "hardened": ("hardened", "restoring", "failed"),
+        "restoring": ("unhardened", "hardened", "failed"),
+        "failed": ("unhardened", "hardened", "restoring"),
+    },
+)
+
 INDICATOR_BUNDLE = Machine(
     name="indicator_bundle",
     states=("unsigned", "signed", "verified", "tampered"),
@@ -531,6 +543,27 @@ def edge_push_state(record: dict | None, verify_state: str | None = None) -> str
     return "new"
 
 
+def selfprotect_state(record: dict | None, hardened: bool | None = None) -> str:
+    """Classify tamper-protection state from live status or state record."""
+    if hardened is True:
+        return "hardened"
+    if hardened is False:
+        if isinstance(record, dict) and record.get("restored_at"):
+            return "unhardened"
+        if isinstance(record, dict) and record.get("error"):
+            return "failed"
+        return "unhardened"
+    if not isinstance(record, dict) or not record:
+        return "unhardened"
+    if record.get("error") and not record.get("hardened"):
+        return "failed"
+    if record.get("hardened") is True:
+        return "hardened"
+    if record.get("restored_at"):
+        return "unhardened"
+    return "unhardened"
+
+
 def indicator_bundle_state(bundle: dict, verified: bool | None = None) -> str:
     if not isinstance(bundle, dict) or not bundle.get("signature"):
         return "unsigned"
@@ -545,7 +578,7 @@ MACHINES = (
     SERVE_REQUEST, PLAN, APPROVAL, ENFORCE, PREVENT, WHIDS, FIM, CANARY,
     DRIFT, IDENTITY_SCHEDULE, CAPTURE, FLEET, KILLSWITCH, TENANT, RING,
     BLOCKLIST_ENTRY, EDGE_FOLLOW_LOG, HEARTBEAT_CHAIN, INBOX_ROW, JOB,
-    EDGE_PUSH_TARGET, INDICATOR_BUNDLE,
+    EDGE_PUSH_TARGET, INDICATOR_BUNDLE, SELF_PROTECT,
 )
 
 

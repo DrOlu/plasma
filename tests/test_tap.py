@@ -54,9 +54,11 @@ def test_pipe_format_round_trip(tmp_path):
     assert len(lines) == n
     for ln in lines:
         parts = ln.split("|")
-        assert len(parts) == 7
+        assert len(parts) in (7, 8)
         assert parts[5] in tap.SEVERITY_SCORE
         assert int(parts[2]) >= 0
+        if len(parts) == 8:
+            assert all(part for part in parts[7].split(";"))
 
 
 def test_parse_duration():

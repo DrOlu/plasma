@@ -30,7 +30,12 @@
 #include "krabs.hpp"
 
 #include <windows.h>
+#include <evntrace.h>
 #include <tdh.h>
+
+#ifndef EVENT_TRACE_FLAG_NETWORK_TCPIP
+#define EVENT_TRACE_FLAG_NETWORK_TCPIP 0x00010000
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -78,11 +83,12 @@ unsigned long long KeywordsFor(const std::wstring& canonical) {
     // tap has rules for, so thread/read/query firehoses never reach the
     // callback. Process 0x10 | Image 0x40; IPv4 0x10 | IPv6 0x20;
     // SetValueKey 0x100 | DeleteValueKey 0x200 | CreateKey 0x1000 |
-    // DeleteKey 0x4000; File Create 0x80 | DeletePath 0x400.
+    // DeleteKey 0x4000; File Create 0x80 | DeletePath 0x400 | CreateNewFile
+    // 0x1000 (the actual file-creation event; event 12 fires on opens too).
     if (canonical == L"Microsoft-Windows-Kernel-Process") return 0x50ULL;
     if (canonical == L"Microsoft-Windows-Kernel-Network") return 0x30ULL;
     if (canonical == L"Microsoft-Windows-Kernel-Registry") return 0x5300ULL;
-    if (canonical == L"Microsoft-Windows-Kernel-File") return 0x480ULL;
+    if (canonical == L"Microsoft-Windows-Kernel-File") return 0x1480ULL;
     return 0xFFFFFFFFFFFFFFFFULL;
 }
 
@@ -116,6 +122,7 @@ struct Rule {
     std::wstring needle;        // case-insensitive substring; L"" = match-all
     std::wstring severity;
     std::wstring technique;
+    std::vector<std::wstring> excludes;  // optional 8th field, ';'-separated
 };
 
 std::wstring Lower(std::wstring s) {
@@ -126,6 +133,13 @@ std::wstring Lower(std::wstring s) {
 bool ContainsCI(const std::wstring& haystack, const std::wstring& needle) {
     if (needle.empty()) return true;
     return Lower(haystack).find(Lower(needle)) != std::wstring::npos;
+}
+
+bool Excluded(const Rule& r, const std::wstring& value) {
+    for (const auto& ex : r.excludes) {
+        if (!ex.empty() && ContainsCI(value, ex)) return true;
+    }
+    return false;
 }
 
 int SeverityRank(const std::wstring& severity) {
@@ -161,7 +175,7 @@ bool LoadRules(const std::string& path, std::vector<Rule>& rules, std::string* e
         std::vector<std::wstring> t;
         // widen via narrow→wide (rules are ASCII)
         for (const auto& part : Split(std::wstring(line.begin(), line.end()), L'|')) t.push_back(part);
-        if (t.size() != 7) { *err = "rule line " + std::to_string(lineno) + ": expected 7 fields"; return false; }
+        if (t.size() != 7 && t.size() != 8) { *err = "rule line " + std::to_string(lineno) + ": expected 7 or 8 fields"; return false; }
         Rule r;
         r.name = t[0];
         r.provider = CanonicalProvider(Lower(t[1]));
@@ -170,6 +184,11 @@ bool LoadRules(const std::string& path, std::vector<Rule>& rules, std::string* e
         r.needle = t[4];
         r.severity = Lower(t[5]);
         r.technique = t[6];
+        if (t.size() == 8) {
+            for (const auto& ex : Split(t[7], L';')) {
+                if (!ex.empty()) r.excludes.push_back(ex);
+            }
+        }
         rules.push_back(r);
     }
     return true;
@@ -347,6 +366,10 @@ std::wstring ParseIpField(krabs::parser& parser, const wchar_t* field) {
 
 // console-ctrl bridge so Ctrl+C ends the session cleanly
 static std::atomic<krabs::user_trace*> g_trace{nullptr};
+// Set by the session Boolean flag booster thread (Kernel-Network needs the
+// classic NetworkTCPIP enable flag on the session, which user_trace's
+// construct_enable_flags leaves at 0).
+static std::atomic<bool> g_net_flag_applied{false};
 static BOOL WINAPI CtrlHandler(DWORD type) {
     (void)type;
     krabs::user_trace* t = g_trace.load();
@@ -395,6 +418,10 @@ int main(int argc, char** argv) {
     for (const auto& tok : Split(providers_csv, L',')) {
         if (!tok.empty()) requested.push_back(CanonicalProvider(Lower(tok)));
     }
+    bool want_network = false;
+    for (const auto& canonical : requested) {
+        if (canonical == L"Microsoft-Windows-Kernel-Network") want_network = true;
+    }
 
     krabs::user_trace trace(session);
     g_trace.store(&trace);
@@ -410,13 +437,13 @@ int main(int argc, char** argv) {
         if (!GuidFromName(canonical, &g)) { unresolved.push_back(canonical); continue; }
         auto p = std::make_unique<krabs::provider<>>(g);
         p->any(KeywordsFor(canonical));
-        p->add_on_event_callback([&](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
+        p->add_on_event_callback([&stats, canonical](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
             try {
                 stats.events++;
                 krabs::schema schema(record, ctx.schema_locator);
                 unsigned id = schema.event_id();
                 std::wstring pname = schema.provider_name();
-                stats.provider_events[pname]++;
+                stats.provider_events[canonical]++;
                 std::wstring ename = schema.event_name();
 
                 // parse candidate fields once per event
@@ -452,24 +479,25 @@ int main(int argc, char** argv) {
                     if (r.provider != L"*" && Lower(r.provider) != Lower(pname)) continue;
                     if (r.event_id != 0 && r.event_id != id) continue;
                     if (r.field.empty()) {
-                        if (ContainsCI(ename, r.needle)) consider(r, L"event_name", ename);
+                        if (!Excluded(r, ename) && ContainsCI(ename, r.needle)) consider(r, L"event_name", ename);
                     } else if (r.field == L"*") {
                         for (const auto& kv : props) {
-                            if (ContainsCI(kv.second, r.needle)) { consider(r, kv.first, kv.second); break; }
+                            if (!Excluded(r, kv.second) && ContainsCI(kv.second, r.needle)) { consider(r, kv.first, kv.second); break; }
                         }
                     } else if (r.field[0] == L'=') {
                         // Exact field=value match (e.g. =dport|4444).
                         std::wstring want = Lower(r.field.substr(1));
                         std::wstring needle = Lower(r.needle);
                         for (const auto& kv : props) {
-                            if (Lower(kv.first) == want && Lower(kv.second) == needle) {
+                            if (Lower(kv.first) == want && Lower(kv.second) == needle
+                                && !Excluded(r, kv.second)) {
                                 consider(r, kv.first, kv.second); break;
                             }
                         }
                     } else {
                         for (const auto& kv : props) {
                             if (_wcsicmp(kv.first.c_str(), r.field.c_str()) == 0 &&
-                                ContainsCI(kv.second, r.needle)) {
+                                !Excluded(r, kv.second) && ContainsCI(kv.second, r.needle)) {
                                 consider(r, kv.first, kv.second); break;
                             }
                         }
@@ -544,6 +572,48 @@ int main(int argc, char** argv) {
         return 3;
     }
 
+    // Kernel-Network only emits once the session's EnableFlags include
+    // EVENT_TRACE_FLAG_NETWORK_TCPIP. krabsetw's user_trace hard-codes
+    // construct_enable_flags() = 0, so a small booster thread polls for the
+    // freshly started session and updates EnableFlags via ControlTrace.
+    std::thread flag_setter;
+    std::atomic<bool> flag_stop{false};
+    if (want_network) {
+        flag_setter = std::thread([session, &flag_stop]() {
+            for (int attempt = 0; attempt < 200 && !flag_stop.load(); ++attempt) {
+                ULONG size = (ULONG)(sizeof(EVENT_TRACE_PROPERTIES) +
+                                     (session.size() + 1) * sizeof(wchar_t) + 2);
+                std::vector<BYTE> buf(size, 0);
+                PEVENT_TRACE_PROPERTIES props =
+                    reinterpret_cast<PEVENT_TRACE_PROPERTIES>(buf.data());
+                props->Wnode.BufferSize = size;
+                props->Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+                props->Wnode.ClientContext = 1;
+                props->LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
+                props->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
+                props->LogFileNameOffset = 0;
+                ULONG q = ControlTraceW(0, session.c_str(), props,
+                                        EVENT_TRACE_CONTROL_QUERY);
+                if (q == ERROR_SUCCESS) {
+                    std::fill(buf.begin(), buf.end(), 0);
+                    props = reinterpret_cast<PEVENT_TRACE_PROPERTIES>(buf.data());
+                    props->Wnode.BufferSize = size;
+                    props->Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+                    props->Wnode.ClientContext = 1;
+                    props->LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
+                    props->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
+                    props->LogFileNameOffset = 0;
+                    props->EnableFlags = EVENT_TRACE_FLAG_NETWORK_TCPIP;
+                    ULONG u = ControlTraceW(0, session.c_str(), props,
+                                            EVENT_TRACE_CONTROL_UPDATE);
+                    if (u == ERROR_SUCCESS) g_net_flag_applied.store(true);
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        });
+    }
+
     // duration window
     std::thread stopper;
     if (for_seconds > 0) {
@@ -570,6 +640,8 @@ int main(int argc, char** argv) {
         rc = 3;
     }
     if (stopper.joinable()) stopper.join();
+    flag_stop.store(true);
+    if (flag_setter.joinable()) flag_setter.join();
 
     // Flush the bounded severity-prioritised match buffer to the matches file.
     {
@@ -599,9 +671,11 @@ int main(int argc, char** argv) {
     provider_counts << "}";
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
            "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
-           "\"enable_failed\":%d,\"provider_events\":%s}\n",
+           "\"enable_failed\":%d,\"enable_flags_applied\":%s,"
+           "\"provider_events\":%s}\n",
            stats.events.load(), stats.matches.load(),
            stats.overflow.load() ? "true" : "false", enabled.size(), rules.size(),
-           enable_failed, provider_counts.str().c_str());
+           enable_failed, g_net_flag_applied.load() ? "true" : "false",
+           provider_counts.str().c_str());
     return rc;
 }
