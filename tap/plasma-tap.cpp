@@ -30,12 +30,7 @@
 #include "krabs.hpp"
 
 #include <windows.h>
-#include <evntrace.h>
 #include <tdh.h>
-
-#ifndef EVENT_TRACE_FLAG_NETWORK_TCPIP
-#define EVENT_TRACE_FLAG_NETWORK_TCPIP 0x00010000
-#endif
 
 #include <algorithm>
 #include <atomic>
@@ -44,7 +39,6 @@
 #include <cstdlib>
 #include <cwctype>
 #include <fstream>
-#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -363,123 +357,14 @@ std::wstring ParseIpField(krabs::parser& parser, const wchar_t* field) {
     }
 }
 
-std::string FormatClassicV4(const unsigned char* b) {
-    return std::to_string(b[0]) + "." + std::to_string(b[1]) + "." +
-           std::to_string(b[2]) + "." + std::to_string(b[3]);
-}
-
-std::string FormatClassicV6(const unsigned char* b) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%x:%x:%x:%x:%x:%x:%x:%x",
-             (b[0] << 8) | b[1], (b[2] << 8) | b[3],
-             (b[4] << 8) | b[5], (b[6] << 8) | b[7],
-             (b[8] << 8) | b[9], (b[10] << 8) | b[11],
-             (b[12] << 8) | b[13], (b[14] << 8) | b[15]);
-    return std::string(buf);
-}
-
-struct ClassicNet {
-    unsigned opcode = 0;
-    unsigned version = 0;
-    unsigned ip_version = 4;
-    unsigned pid = 0;
-    unsigned size = 0;
-    unsigned short dport = 0;
-    unsigned short sport = 0;
-    unsigned char daddr[16] = {0};
-    unsigned char saddr[16] = {0};
-};
-
-// Parse a classic TcpIp Connect/Accept payload. SEH-guarded: a malformed
-// record returns 1 instead of taking the tap down.
-int ParseClassicNet(const EVENT_RECORD& record, ClassicNet* out) {
-    __try {
-        const unsigned char* data =
-            reinterpret_cast<const unsigned char*>(record.UserData);
-        if (!data) return 2;
-        size_t len = record.UserDataLength;
-        if (len > 512) len = 512;
-        unsigned opcode = record.EventHeader.EventDescriptor.Id;
-        if (opcode == 0) opcode = record.EventHeader.EventDescriptor.Opcode;
-        unsigned version = record.EventHeader.EventDescriptor.Version;
-        bool v4connect = (opcode == 12 || opcode == 15);
-        bool v6connect = (opcode == 28 || opcode == 31);
-        if (!v4connect && !v6connect) return 3;
-        if (version > 2) return 4;
-        const unsigned char* p = data;
-        const unsigned char* pend = data + len;
-        auto read_u32 = [&](unsigned int& value) -> bool {
-            if (pend - p < 4) return false;
-            value = (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
-                    ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
-            p += 4;
-            return true;
-        };
-        unsigned int pid = 0, psize = 0;
-        unsigned short dport = 0, sport = 0;
-        unsigned char daddr[16] = {0}, saddr[16] = {0};
-        if (version == 0) {
-            if (!v4connect || pend - p < 20) return 5;
-            memcpy(daddr, p, 4); p += 4;
-            memcpy(saddr, p, 4); p += 4;
-            if (pend - p < 4) return 6;
-            dport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
-            sport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
-            if (!read_u32(psize)) return 7;
-            if (!read_u32(pid)) return 8;
-        } else {
-            if (!read_u32(pid)) return 9;
-            if (!read_u32(psize)) return 10;
-            size_t ip_len = v6connect ? 16 : 4;
-            if ((size_t)(pend - p) < ip_len * 2 + 4) return 11;
-            memcpy(daddr, p, ip_len); p += ip_len;
-            memcpy(saddr, p, ip_len); p += ip_len;
-            dport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
-            sport = (unsigned short)((p[0] << 8) | p[1]); p += 2;
-        }
-        out->opcode = opcode;
-        out->version = version;
-        out->ip_version = v6connect ? 6 : 4;
-        out->pid = pid;
-        out->size = psize;
-        out->dport = dport;
-        out->sport = sport;
-        memcpy(out->daddr, daddr, 16);
-        memcpy(out->saddr, saddr, 16);
-        return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 99;
-    }
-}
-
 }  // namespace
 
 // console-ctrl bridge so Ctrl+C ends the session cleanly
 static std::atomic<krabs::user_trace*> g_trace{nullptr};
-// Separate classic kernel trace for network connect events. On stock
-// Server 2022 the manifest Microsoft-Windows-Kernel-Network provider stays
-// silent in a user trace even with EnableFlags set; the kernel_trace path
-// enables EVENT_TRACE_FLAG_NETWORK_TCPIP at StartTrace instead.
-static std::atomic<krabs::kernel_trace*> g_net_trace{nullptr};
-static std::atomic<bool> g_net_trace_started{false};
-static std::atomic<bool> g_net_trace_failed{false};
-static std::atomic<unsigned long long> g_net_parse_faults{0};
-static std::atomic<unsigned long long> g_net_id_hist[64];
-static std::atomic<unsigned long long> g_net_op_hist[64];
-static std::atomic<unsigned long long> g_net_code_hist[16];
-static FILE* g_tap_dbg = nullptr;
-static std::mutex g_net_err_mutex;
-static std::string g_net_err;
-static std::function<void(const EVENT_RECORD&, const krabs::trace_context&)> g_net_cb;
-static void NetEventCallback(const EVENT_RECORD& record, const krabs::trace_context& ctx) {
-    if (g_net_cb) g_net_cb(record, ctx);
-}
 static BOOL WINAPI CtrlHandler(DWORD type) {
     (void)type;
     krabs::user_trace* t = g_trace.load();
     if (t) { try { t->stop(); } catch (...) {} }
-    krabs::kernel_trace* nt = g_net_trace.load();
-    if (nt) { try { nt->stop(); } catch (...) {} }
     return TRUE;
 }
 
@@ -524,10 +409,6 @@ int main(int argc, char** argv) {
     for (const auto& tok : Split(providers_csv, L',')) {
         if (!tok.empty()) requested.push_back(CanonicalProvider(Lower(tok)));
     }
-    bool want_network = false;
-    for (const auto& canonical : requested) {
-        if (canonical == L"Microsoft-Windows-Kernel-Network") want_network = true;
-    }
 
     krabs::user_trace trace(session);
     g_trace.store(&trace);
@@ -538,66 +419,23 @@ int main(int argc, char** argv) {
     std::vector<std::wstring> enabled, unresolved;
     int enable_failed = 0;
 
-    // One scoring callback shared by the user-mode trace and the classic
-    // kernel network trace.
-    auto handle_record = [&](const EVENT_RECORD& record,
-                             const krabs::trace_context& ctx,
-                             const std::wstring& canonical) {
-        try {
-            stats.events++;
-            unsigned id = 0;
-            std::wstring pname = canonical;
-            std::wstring ename;
-            std::vector<std::pair<std::wstring, std::wstring>> props;
-            unsigned long long event_pid = record.EventHeader.ProcessId;
-            LARGE_INTEGER ts_li = record.EventHeader.TimeStamp;
-            std::string ts_iso = IsoFromFT(ts_li);
-            if (canonical == L"Microsoft-Windows-Kernel-Network") {
-                {
-                    std::lock_guard<std::mutex> plock(stats.file_mutex);
-                    stats.provider_events[canonical]++;
-                }
-                if (g_tap_dbg) { fprintf(g_tap_dbg, "enter id=%u op=%u ver=%u len=%u prov=%08x\n", record.EventHeader.EventDescriptor.Id, record.EventHeader.EventDescriptor.Opcode, record.EventHeader.EventDescriptor.Version, record.UserDataLength, (unsigned)record.EventHeader.ProviderId.Data1); fflush(g_tap_dbg); }
-                g_net_id_hist[record.EventHeader.EventDescriptor.Id & 63].fetch_add(1);
-                g_net_op_hist[record.EventHeader.EventDescriptor.Opcode & 63].fetch_add(1);
-                ClassicNet cn;
-                int prc = ParseClassicNet(record, &cn);
-                if (g_tap_dbg) { fprintf(g_tap_dbg, "parsed prc=%d op=%u pid=%u dport=%u\n", prc, cn.opcode, cn.pid, (unsigned)cn.dport); fflush(g_tap_dbg); }
-                if (prc == 3) return;
-                if (prc != 0) {
-                    g_net_parse_faults.fetch_add(1);
-                    g_net_code_hist[prc & 15].fetch_add(1);
-                    return;
-                }
-                id = cn.opcode;
-                bool v6 = (cn.ip_version == 6);
-                ename = v6 ? (id == 28 ? L"ConnectIPV6" : L"AcceptIPV6")
-                           : (id == 12 ? L"ConnectIPV4" : L"AcceptIPV4");
-                event_pid = cn.pid;
-                props.emplace_back(L"PID", std::to_wstring(cn.pid));
-                props.emplace_back(L"size", std::to_wstring(cn.size));
-                props.emplace_back(L"dport", std::to_wstring(cn.dport));
-                props.emplace_back(L"sport", std::to_wstring(cn.sport));
-                props.emplace_back(L"daddr", ToWide(
-                    v6 ? FormatClassicV6(cn.daddr) : FormatClassicV4(cn.daddr)));
-                props.emplace_back(L"saddr", ToWide(
-                    v6 ? FormatClassicV6(cn.saddr) : FormatClassicV4(cn.saddr)));
-                if (g_tap_dbg) { fprintf(g_tap_dbg, "props done\n"); fflush(g_tap_dbg); }
-            } else {
+    for (const auto& canonical : requested) {
+        GUID g;
+        if (!GuidFromName(canonical, &g)) { unresolved.push_back(canonical); continue; }
+        auto p = std::make_unique<krabs::provider<>>(g);
+        p->any(KeywordsFor(canonical));
+        p->add_on_event_callback([&, canonical](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
+            try {
+                stats.events++;
                 krabs::schema schema(record, ctx.schema_locator);
-                id = schema.event_id();
-                try { pname = schema.provider_name(); } catch (...) { pname = canonical; }
-                {
-                    std::lock_guard<std::mutex> plock(stats.file_mutex);
-                    stats.provider_events[canonical]++;
-                }
-                try { ename = schema.event_name(); } catch (...) { ename = L""; }
-                LARGE_INTEGER ts = schema.timestamp();
-                ts_iso = IsoFromFT(ts);
-                event_pid = schema.process_id();
+                unsigned id = schema.event_id();
+                std::wstring pname = schema.provider_name();
+                stats.provider_events[canonical]++;
+                std::wstring ename = schema.event_name();
 
                 // parse candidate fields once per event
                 krabs::parser parser(schema);
+                std::vector<std::pair<std::wstring, std::wstring>> props;
                 for (const wchar_t* f : kFieldCandidates) {
                     std::wstring v = ParseStringField(parser, f);
                     if (!v.empty()) props.emplace_back(f, v);
@@ -611,7 +449,6 @@ int main(int argc, char** argv) {
                     std::wstring v = ParseIpField(parser, f);
                     if (!v.empty()) props.emplace_back(f, v);
                 }
-            }
 
                 // deterministic match pass: highest severity wins per
                 // event (ties keep rule-file order)
@@ -654,15 +491,14 @@ int main(int argc, char** argv) {
                     }
                     if (hit_rank >= 5) break;  // critical cannot be beaten
                 }
-                if (g_tap_dbg) { fprintf(g_tap_dbg, "match done hit=%d\n", hit ? 1 : 0); fflush(g_tap_dbg); }
                 if (!hit) return;
 
                 std::ostringstream line;
-                line << "{\"ts\":\"" << ts_iso << "\""
+                line << "{\"ts\":\"" << IsoFromFT(schema.timestamp()) << "\""
                      << ",\"provider\":\"" << Utf8(pname) << "\""
                      << ",\"event_id\":" << id
                      << ",\"event_name\":\"" << Utf8(ename) << "\""
-                     << ",\"pid\":" << event_pid
+                     << ",\"pid\":" << schema.process_id()
                      << ",\"rule\":\"" << Utf8(hit->name) << "\""
                      << ",\"severity\":\"" << Utf8(hit->severity) << "\""
                      << ",\"technique\":\"" << Utf8(hit->technique) << "\""
@@ -685,7 +521,6 @@ int main(int argc, char** argv) {
                 line << "}}";
 
                 std::string rendered = line.str();
-                if (g_tap_dbg) { fprintf(g_tap_dbg, "emit line len=%zu\n", rendered.size()); fflush(g_tap_dbg); }
                 std::lock_guard<std::mutex> lock(stats.file_mutex);
                 if (stats.buffered.size() < max_matches) {
                     stats.buffered.emplace_back(hit_rank, rendered);
@@ -702,19 +537,9 @@ int main(int argc, char** argv) {
                         stats.buffered[weakest] = std::make_pair(hit_rank, rendered);
                     }
                 }
-        } catch (...) {
-            // a malformed event must never take the tap down
-        }
-    };
-
-    for (const auto& canonical : requested) {
-        if (canonical == L"Microsoft-Windows-Kernel-Network") continue;
-        GUID g;
-        if (!GuidFromName(canonical, &g)) { unresolved.push_back(canonical); continue; }
-        auto p = std::make_unique<krabs::provider<>>(g);
-        p->any(KeywordsFor(canonical));
-        p->add_on_event_callback([&handle_record, canonical](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
-            handle_record(record, ctx, canonical);
+            } catch (...) {
+                // a malformed event must never take the tap down
+            }
         });
         providers.push_back(std::move(p));
         try {
@@ -728,48 +553,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (enabled.empty() && !want_network) {
+    if (enabled.empty()) {
         printf("{\"ok\":false,\"error\":\"no providers enabled\",\"unresolved\":%zu,"
                "\"enable_failed\":%d}\n", unresolved.size(), enable_failed);
         return 3;
-    }
-
-    // Kernel network: classic kernel trace with EVENT_TRACE_FLAG_NETWORK_TCPIP
-    // (krabsetw kt::construct_enable_flags ORs the flag at StartTrace). The
-    // manifest provider stays enabled in the user trace too when requested
-    // (zero events on Server 2022) but the kernel trace is what delivers.
-    std::thread net_thread;
-    if (want_network) {
-        g_tap_dbg = fopen((out_path + ".dbg").c_str(), "w");
-        net_thread = std::thread([session, &handle_record]() {
-            try {
-                g_net_cb = [&handle_record](const EVENT_RECORD& record,
-                                            const krabs::trace_context& ctx) {
-                    handle_record(record, ctx, L"Microsoft-Windows-Kernel-Network");
-                };
-                krabs::kernel_trace net_trace(session + L"-net");
-                krabs::kernel::network_tcpip_provider net_provider;
-                net_provider.add_on_event_callback([&handle_record](const EVENT_RECORD& record,
-                                                                    const krabs::trace_context& ctx) {
-                    handle_record(record, ctx, L"Microsoft-Windows-Kernel-Network");
-                });
-                net_trace.set_default_event_callback(&NetEventCallback);
-                net_trace.enable(net_provider);
-                g_net_trace.store(&net_trace);
-                g_net_trace_started.store(true);
-                net_trace.start();
-            } catch (const std::exception& e) {
-                g_net_trace_failed.store(true);
-                std::lock_guard<std::mutex> lk(g_net_err_mutex);
-                g_net_err = e.what();
-            } catch (...) {
-                g_net_trace_failed.store(true);
-                std::lock_guard<std::mutex> lk(g_net_err_mutex);
-                g_net_err = "unknown exception";
-            }
-            g_net_cb = nullptr;
-            g_net_trace.store(nullptr);
-        });
     }
 
     // duration window
@@ -779,25 +566,17 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::seconds(for_seconds));
             krabs::user_trace* t = g_trace.load();
             if (t) { try { t->stop(); } catch (...) {} }
-            krabs::kernel_trace* nt = g_net_trace.load();
-            if (nt) { try { nt->stop(); } catch (...) {} }
         });
     }
 
     int rc = 0;
     try {
-        if (!enabled.empty()) {
-            // krabsetw master split the lifecycle: start() = register + enable
-            // + OpenTrace + blocking ProcessTrace. process() alone assumes an
-            // already-opened session and fails instantly with open_trace_failure.
-            // The --for stopper thread (or Ctrl+C) calls stop(), which ends the
-            // blocking loop via ControlTrace on the session name.
-            trace.start();
-        } else if (stopper.joinable()) {
-            stopper.join();
-        } else if (net_thread.joinable()) {
-            net_thread.join();
-        }
+        // krabsetw master split the lifecycle: start() = register + enable
+        // + OpenTrace + blocking ProcessTrace. process() alone assumes an
+        // already-opened session and fails instantly with open_trace_failure.
+        // The --for stopper thread (or Ctrl+C) calls stop(), which ends the
+        // blocking loop via ControlTrace on the session name.
+        trace.start();
     } catch (const std::exception& e) {
         printf("{\"ok\":false,\"error\":\"trace failed: %s\"}\n", e.what());
         rc = 3;
@@ -806,16 +585,6 @@ int main(int argc, char** argv) {
         rc = 3;
     }
     if (stopper.joinable()) stopper.join();
-    if (net_thread.joinable()) {
-        krabs::kernel_trace* nt = g_net_trace.load();
-        if (nt) { try { nt->stop(); } catch (...) {} }
-        net_thread.join();
-    }
-    if (g_tap_dbg) { fclose(g_tap_dbg); g_tap_dbg = nullptr; }
-    if (rc == 0 && want_network && g_net_trace_failed.load() && enabled.empty()) {
-        printf("{\"ok\":false,\"error\":\"network kernel trace failed\"}\n");
-        rc = 3;
-    }
 
     // Flush the bounded severity-prioritised match buffer to the matches file.
     {
@@ -842,47 +611,12 @@ int main(int argc, char** argv) {
         JsonEscape(canonical, key_escaped);
         provider_counts << key_escaped << ":" << count;
     }
-    if (want_network) {
-        unsigned long long count = 0;
-        auto found = stats.provider_events.find(L"Microsoft-Windows-Kernel-Network");
-        if (found != stats.provider_events.end()) count = found->second;
-        if (!first_provider) provider_counts << ",";
-        first_provider = false;
-        provider_counts << "\"Microsoft-Windows-Kernel-Network\":" << count;
-    }
     provider_counts << "}";
-    size_t provider_total = enabled.size() + (want_network ? 1 : 0);
-    bool net_ok = want_network && g_net_trace_started.load() && !g_net_trace_failed.load();
-    std::string net_err_copy;
-    { std::lock_guard<std::mutex> lk(g_net_err_mutex); net_err_copy = g_net_err; }
-    std::string net_err_json;
-    JsonEscape(ToWide(net_err_copy), net_err_json);
-    std::string id_hist = "{";
-    std::string op_hist = "{";
-    std::string code_hist = "{";
-    for (int i = 0; i < 64; ++i) {
-        unsigned long long c = g_net_id_hist[i].load();
-        if (c) { if (id_hist.size() > 1) id_hist += ","; id_hist += "\"" + std::to_string(i) + "\":" + std::to_string(c); }
-        unsigned long long d = g_net_op_hist[i].load();
-        if (d) { if (op_hist.size() > 1) op_hist += ","; op_hist += "\"" + std::to_string(i) + "\":" + std::to_string(d); }
-    }
-    id_hist += "}"; op_hist += "}";
-    for (int i = 0; i < 16; ++i) {
-        unsigned long long c = g_net_code_hist[i].load();
-        if (c) { if (code_hist.size() > 1) code_hist += ","; code_hist += "\"" + std::to_string(i) + "\":" + std::to_string(c); }
-    }
-    code_hist += "}";
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
            "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
-           "\"enable_failed\":%d,\"network_kernel_trace\":%s,"
-           "\"network_parse_faults\":%llu,"
-           "\"id_hist\":%s,\"op_hist\":%s,\"code_hist\":%s,"
-           "\"network_error\":%s,\"provider_events\":%s}\n",
+           "\"enable_failed\":%d,\"provider_events\":%s}\n",
            stats.events.load(), stats.matches.load(),
-           stats.overflow.load() ? "true" : "false", provider_total, rules.size(),
-           enable_failed, net_ok ? "true" : "false",
-           g_net_parse_faults.load(), id_hist.c_str(), op_hist.c_str(),
-           code_hist.c_str(), net_err_json.c_str(),
-           provider_counts.str().c_str());
+           stats.overflow.load() ? "true" : "false", enabled.size(), rules.size(),
+           enable_failed, provider_counts.str().c_str());
     return rc;
 }

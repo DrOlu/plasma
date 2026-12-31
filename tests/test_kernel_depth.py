@@ -53,14 +53,16 @@ def test_load_rules_rejects_bad_excludes(tmp_path):
         tap.load_rules(path)
 
 
-def test_tap_cpp_has_network_enable_flag_and_exclude_support():
+def test_tap_cpp_has_exclude_and_createnewfile_updates():
     source = CPP.read_text(encoding="utf-8")
-    assert "EVENT_TRACE_FLAG_NETWORK_TCPIP" in source
-    assert "network_tcpip_provider" in source
-    assert "kernel_trace" in source
     assert "0x1480ULL" in source          # Kernel-File CreateNewFile keyword
     assert "Excluded(" in source
-    assert "network_kernel_trace" in source
+    assert "expected 7 or 8 fields" in source
+    assert "Microsoft-Windows-Kernel-Network" in source
+    # the classic kernel-trace experiment was removed after live calibration:
+    # Server 2022 SystemIoProvider network events stayed silent in testing.
+    assert "ParseClassicNet" not in source
+    assert "g_tap_dbg" not in source
 
 
 class _Runner:
