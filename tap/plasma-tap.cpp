@@ -366,14 +366,19 @@ std::wstring ParseIpField(krabs::parser& parser, const wchar_t* field) {
 
 // console-ctrl bridge so Ctrl+C ends the session cleanly
 static std::atomic<krabs::user_trace*> g_trace{nullptr};
-// Set by the session Boolean flag booster thread (Kernel-Network needs the
-// classic NetworkTCPIP enable flag on the session, which user_trace's
-// construct_enable_flags leaves at 0).
-static std::atomic<bool> g_net_flag_applied{false};
+// Separate classic kernel trace for network connect events. On stock
+// Server 2022 the manifest Microsoft-Windows-Kernel-Network provider stays
+// silent in a user trace even with EnableFlags set; the kernel_trace path
+// enables EVENT_TRACE_FLAG_NETWORK_TCPIP at StartTrace instead.
+static std::atomic<krabs::kernel_trace*> g_net_trace{nullptr};
+static std::atomic<bool> g_net_trace_started{false};
+static std::atomic<bool> g_net_trace_failed{false};
 static BOOL WINAPI CtrlHandler(DWORD type) {
     (void)type;
     krabs::user_trace* t = g_trace.load();
     if (t) { try { t->stop(); } catch (...) {} }
+    krabs::kernel_trace* nt = g_net_trace.load();
+    if (nt) { try { nt->stop(); } catch (...) {} }
     return TRUE;
 }
 
@@ -432,19 +437,21 @@ int main(int argc, char** argv) {
     std::vector<std::wstring> enabled, unresolved;
     int enable_failed = 0;
 
-    for (const auto& canonical : requested) {
-        GUID g;
-        if (!GuidFromName(canonical, &g)) { unresolved.push_back(canonical); continue; }
-        auto p = std::make_unique<krabs::provider<>>(g);
-        p->any(KeywordsFor(canonical));
-        p->add_on_event_callback([&, canonical](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
+    // One scoring callback shared by the user-mode trace and the classic
+    // kernel network trace.
+    auto handle_record = [&](const EVENT_RECORD& record,
+                             const krabs::trace_context& ctx,
+                             const std::wstring& canonical) {
             try {
                 stats.events++;
                 krabs::schema schema(record, ctx.schema_locator);
                 unsigned id = schema.event_id();
-                std::wstring pname = schema.provider_name();
+                std::wstring pname;
+                try { pname = schema.provider_name(); } catch (...) { pname = canonical; }
+                if (canonical == L"Microsoft-Windows-Kernel-Network") pname = canonical;
                 stats.provider_events[canonical]++;
-                std::wstring ename = schema.event_name();
+                std::wstring ename;
+                try { ename = schema.event_name(); } catch (...) { ename = L""; }
 
                 // parse candidate fields once per event
                 krabs::parser parser(schema);
@@ -553,6 +560,16 @@ int main(int argc, char** argv) {
             } catch (...) {
                 // a malformed event must never take the tap down
             }
+    };
+
+    for (const auto& canonical : requested) {
+        if (canonical == L"Microsoft-Windows-Kernel-Network") continue;
+        GUID g;
+        if (!GuidFromName(canonical, &g)) { unresolved.push_back(canonical); continue; }
+        auto p = std::make_unique<krabs::provider<>>(g);
+        p->any(KeywordsFor(canonical));
+        p->add_on_event_callback([&handle_record, canonical](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
+            handle_record(record, ctx, canonical);
         });
         providers.push_back(std::move(p));
         try {
@@ -566,51 +583,34 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (enabled.empty()) {
+    if (enabled.empty() && !want_network) {
         printf("{\"ok\":false,\"error\":\"no providers enabled\",\"unresolved\":%zu,"
                "\"enable_failed\":%d}\n", unresolved.size(), enable_failed);
         return 3;
     }
 
-    // Kernel-Network only emits once the session's EnableFlags include
-    // EVENT_TRACE_FLAG_NETWORK_TCPIP. krabsetw's user_trace hard-codes
-    // construct_enable_flags() = 0, so a small booster thread polls for the
-    // freshly started session and updates EnableFlags via ControlTrace.
-    std::thread flag_setter;
-    std::atomic<bool> flag_stop{false};
+    // Kernel network: classic kernel trace with EVENT_TRACE_FLAG_NETWORK_TCPIP
+    // (krabsetw kt::construct_enable_flags ORs the flag at StartTrace). The
+    // manifest provider stays enabled in the user trace too when requested
+    // (zero events on Server 2022) but the kernel trace is what delivers.
+    std::thread net_thread;
     if (want_network) {
-        flag_setter = std::thread([session, &flag_stop]() {
-            for (int attempt = 0; attempt < 200 && !flag_stop.load(); ++attempt) {
-                ULONG size = (ULONG)(sizeof(EVENT_TRACE_PROPERTIES) +
-                                     (session.size() + 1) * sizeof(wchar_t) + 2);
-                std::vector<BYTE> buf(size, 0);
-                PEVENT_TRACE_PROPERTIES props =
-                    reinterpret_cast<PEVENT_TRACE_PROPERTIES>(buf.data());
-                props->Wnode.BufferSize = size;
-                props->Wnode.Flags = WNODE_FLAG_TRACED_GUID;
-                props->Wnode.ClientContext = 1;
-                props->LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
-                props->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
-                props->LogFileNameOffset = 0;
-                ULONG q = ControlTraceW(0, session.c_str(), props,
-                                        EVENT_TRACE_CONTROL_QUERY);
-                if (q == ERROR_SUCCESS) {
-                    std::fill(buf.begin(), buf.end(), 0);
-                    props = reinterpret_cast<PEVENT_TRACE_PROPERTIES>(buf.data());
-                    props->Wnode.BufferSize = size;
-                    props->Wnode.Flags = WNODE_FLAG_TRACED_GUID;
-                    props->Wnode.ClientContext = 1;
-                    props->LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
-                    props->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
-                    props->LogFileNameOffset = 0;
-                    props->EnableFlags = EVENT_TRACE_FLAG_NETWORK_TCPIP;
-                    ULONG u = ControlTraceW(0, session.c_str(), props,
-                                            EVENT_TRACE_CONTROL_UPDATE);
-                    if (u == ERROR_SUCCESS) g_net_flag_applied.store(true);
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        net_thread = std::thread([session, &handle_record]() {
+            try {
+                krabs::kernel_trace net_trace(session + L"-net");
+                krabs::kernel::network_tcpip_provider net_provider;
+                net_provider.add_on_event_callback([&handle_record](const EVENT_RECORD& record,
+                                                                    const krabs::trace_context& ctx) {
+                    handle_record(record, ctx, L"Microsoft-Windows-Kernel-Network");
+                });
+                net_trace.enable(net_provider);
+                g_net_trace.store(&net_trace);
+                g_net_trace_started.store(true);
+                net_trace.start();
+            } catch (...) {
+                g_net_trace_failed.store(true);
             }
+            g_net_trace.store(nullptr);
         });
     }
 
@@ -621,17 +621,25 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::seconds(for_seconds));
             krabs::user_trace* t = g_trace.load();
             if (t) { try { t->stop(); } catch (...) {} }
+            krabs::kernel_trace* nt = g_net_trace.load();
+            if (nt) { try { nt->stop(); } catch (...) {} }
         });
     }
 
     int rc = 0;
     try {
-        // krabsetw master split the lifecycle: start() = register + enable
-        // + OpenTrace + blocking ProcessTrace. process() alone assumes an
-        // already-opened session and fails instantly with open_trace_failure.
-        // The --for stopper thread (or Ctrl+C) calls stop(), which ends the
-        // blocking loop via ControlTrace on the session name.
-        trace.start();
+        if (!enabled.empty()) {
+            // krabsetw master split the lifecycle: start() = register + enable
+            // + OpenTrace + blocking ProcessTrace. process() alone assumes an
+            // already-opened session and fails instantly with open_trace_failure.
+            // The --for stopper thread (or Ctrl+C) calls stop(), which ends the
+            // blocking loop via ControlTrace on the session name.
+            trace.start();
+        } else if (stopper.joinable()) {
+            stopper.join();
+        } else if (net_thread.joinable()) {
+            net_thread.join();
+        }
     } catch (const std::exception& e) {
         printf("{\"ok\":false,\"error\":\"trace failed: %s\"}\n", e.what());
         rc = 3;
@@ -640,8 +648,15 @@ int main(int argc, char** argv) {
         rc = 3;
     }
     if (stopper.joinable()) stopper.join();
-    flag_stop.store(true);
-    if (flag_setter.joinable()) flag_setter.join();
+    if (net_thread.joinable()) {
+        krabs::kernel_trace* nt = g_net_trace.load();
+        if (nt) { try { nt->stop(); } catch (...) {} }
+        net_thread.join();
+    }
+    if (rc == 0 && want_network && g_net_trace_failed.load() && enabled.empty()) {
+        printf("{\"ok\":false,\"error\":\"network kernel trace failed\"}\n");
+        rc = 3;
+    }
 
     // Flush the bounded severity-prioritised match buffer to the matches file.
     {
@@ -668,14 +683,24 @@ int main(int argc, char** argv) {
         JsonEscape(canonical, key_escaped);
         provider_counts << key_escaped << ":" << count;
     }
+    if (want_network) {
+        unsigned long long count = 0;
+        auto found = stats.provider_events.find(L"Microsoft-Windows-Kernel-Network");
+        if (found != stats.provider_events.end()) count = found->second;
+        if (!first_provider) provider_counts << ",";
+        first_provider = false;
+        provider_counts << "\"Microsoft-Windows-Kernel-Network\":" << count;
+    }
     provider_counts << "}";
+    size_t provider_total = enabled.size() + (want_network ? 1 : 0);
+    bool net_ok = want_network && g_net_trace_started.load() && !g_net_trace_failed.load();
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
            "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
-           "\"enable_failed\":%d,\"enable_flags_applied\":%s,"
+           "\"enable_failed\":%d,\"network_kernel_trace\":%s,"
            "\"provider_events\":%s}\n",
            stats.events.load(), stats.matches.load(),
-           stats.overflow.load() ? "true" : "false", enabled.size(), rules.size(),
-           enable_failed, g_net_flag_applied.load() ? "true" : "false",
+           stats.overflow.load() ? "true" : "false", provider_total, rules.size(),
+           enable_failed, net_ok ? "true" : "false",
            provider_counts.str().c_str());
     return rc;
 }

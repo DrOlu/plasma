@@ -56,10 +56,11 @@ def test_load_rules_rejects_bad_excludes(tmp_path):
 def test_tap_cpp_has_network_enable_flag_and_exclude_support():
     source = CPP.read_text(encoding="utf-8")
     assert "EVENT_TRACE_FLAG_NETWORK_TCPIP" in source
-    assert "EVENT_TRACE_CONTROL_UPDATE" in source
+    assert "network_tcpip_provider" in source
+    assert "kernel_trace" in source
     assert "0x1480ULL" in source          # Kernel-File CreateNewFile keyword
     assert "Excluded(" in source
-    assert "enable_flags_applied" in source
+    assert "network_kernel_trace" in source
 
 
 class _Runner:
