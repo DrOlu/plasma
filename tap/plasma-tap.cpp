@@ -437,7 +437,7 @@ int main(int argc, char** argv) {
         if (!GuidFromName(canonical, &g)) { unresolved.push_back(canonical); continue; }
         auto p = std::make_unique<krabs::provider<>>(g);
         p->any(KeywordsFor(canonical));
-        p->add_on_event_callback([&stats, canonical](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
+        p->add_on_event_callback([&, canonical](const EVENT_RECORD& record, const krabs::trace_context& ctx) {
             try {
                 stats.events++;
                 krabs::schema schema(record, ctx.schema_locator);
