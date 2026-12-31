@@ -44,6 +44,7 @@
 #include <cstdlib>
 #include <cwctype>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -388,6 +389,22 @@ static std::atomic<krabs::user_trace*> g_trace{nullptr};
 static std::atomic<krabs::kernel_trace*> g_net_trace{nullptr};
 static std::atomic<bool> g_net_trace_started{false};
 static std::atomic<bool> g_net_trace_failed{false};
+static std::mutex g_net_err_mutex;
+static std::string g_net_err;
+static std::function<void(const EVENT_RECORD&, const krabs::trace_context&)> g_net_cb;
+static std::atomic<int> g_net_dbg{0};
+static void NetEventCallback(const EVENT_RECORD& record, const krabs::trace_context& ctx) {
+    int n = g_net_dbg.fetch_add(1);
+    if (n < 5) {
+        fprintf(stderr, "NETCB n=%d id=%u ver=%u op=%u len=%u pid=%lu\n",
+                n, record.EventHeader.EventDescriptor.Id,
+                record.EventHeader.EventDescriptor.Version,
+                record.EventHeader.EventDescriptor.Opcode,
+                record.UserDataLength,
+                (unsigned long)record.EventHeader.ProcessId);
+    }
+    if (g_net_cb) g_net_cb(record, ctx);
+}
 static BOOL WINAPI CtrlHandler(DWORD type) {
     (void)type;
     krabs::user_trace* t = g_trace.load();
@@ -470,6 +487,7 @@ int main(int argc, char** argv) {
                 const unsigned char* data =
                     reinterpret_cast<const unsigned char*>(record.UserData);
                 size_t len = record.UserDataLength;
+                if (len > 512) len = 512;
                 unsigned opcode = record.EventHeader.EventDescriptor.Id;
                 unsigned version = record.EventHeader.EventDescriptor.Version;
                 bool v4connect = (opcode == 12 || opcode == 15);
@@ -523,6 +541,13 @@ int main(int argc, char** argv) {
                     v6connect ? FormatClassicV6(daddr) : FormatClassicV4(daddr)));
                 props.emplace_back(L"saddr", ToWide(
                     v6connect ? FormatClassicV6(saddr) : FormatClassicV4(saddr)));
+                int dbg_n = g_net_dbg.load();
+                if (dbg_n <= 6) {
+                    fprintf(stderr, "NETPARSE id=%u ver=%u pid=%u dport=%u daddr=%s\n",
+                            id, version, pid, (unsigned)dport,
+                            v6connect ? FormatClassicV6(daddr).c_str()
+                                      : FormatClassicV4(daddr).c_str());
+                }
             } else {
                 krabs::schema schema(record, ctx.schema_locator);
                 id = schema.event_id();
@@ -680,19 +705,31 @@ int main(int argc, char** argv) {
     if (want_network) {
         net_thread = std::thread([session, &handle_record]() {
             try {
+                g_net_cb = [&handle_record](const EVENT_RECORD& record,
+                                            const krabs::trace_context& ctx) {
+                    handle_record(record, ctx, L"Microsoft-Windows-Kernel-Network");
+                };
                 krabs::kernel_trace net_trace(session + L"-net");
                 krabs::kernel::network_tcpip_provider net_provider;
                 net_provider.add_on_event_callback([&handle_record](const EVENT_RECORD& record,
                                                                     const krabs::trace_context& ctx) {
                     handle_record(record, ctx, L"Microsoft-Windows-Kernel-Network");
                 });
+                net_trace.set_default_event_callback(&NetEventCallback);
                 net_trace.enable(net_provider);
                 g_net_trace.store(&net_trace);
                 g_net_trace_started.store(true);
                 net_trace.start();
+            } catch (const std::exception& e) {
+                g_net_trace_failed.store(true);
+                std::lock_guard<std::mutex> lk(g_net_err_mutex);
+                g_net_err = e.what();
             } catch (...) {
                 g_net_trace_failed.store(true);
+                std::lock_guard<std::mutex> lk(g_net_err_mutex);
+                g_net_err = "unknown exception";
             }
+            g_net_cb = nullptr;
             g_net_trace.store(nullptr);
         });
     }
@@ -777,13 +814,17 @@ int main(int argc, char** argv) {
     provider_counts << "}";
     size_t provider_total = enabled.size() + (want_network ? 1 : 0);
     bool net_ok = want_network && g_net_trace_started.load() && !g_net_trace_failed.load();
+    std::string net_err_copy;
+    { std::lock_guard<std::mutex> lk(g_net_err_mutex); net_err_copy = g_net_err; }
+    std::string net_err_json;
+    JsonEscape(ToWide(net_err_copy), net_err_json);
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
            "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
            "\"enable_failed\":%d,\"network_kernel_trace\":%s,"
-           "\"provider_events\":%s}\n",
+           "\"network_error\":%s,\"provider_events\":%s}\n",
            stats.events.load(), stats.matches.load(),
            stats.overflow.load() ? "true" : "false", provider_total, rules.size(),
-           enable_failed, net_ok ? "true" : "false",
+           enable_failed, net_ok ? "true" : "false", net_err_json.c_str(),
            provider_counts.str().c_str());
     return rc;
 }
