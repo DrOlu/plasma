@@ -237,8 +237,12 @@ def acl_restore_script(root) -> str:
         "$isDir = [bool](Get-Item -LiteralPath $p -Force).PSIsContainer; "
         "if ($isDir) { $acl = New-Object System.Security.AccessControl.DirectorySecurity } "
         "else { $acl = New-Object System.Security.AccessControl.FileSecurity }; "
-        "$acl.SetSecurityDescriptorSddlForm([string]$item.sddl); "
-        "Set-Acl -LiteralPath $p -AclObject $acl }; "
+        "$sddl = [string]$item.sddl; $dpos = $sddl.IndexOf('D:'); "
+        "if ($dpos -ge 0) { $dacl = $sddl.Substring($dpos); "
+        "$spos = $dacl.IndexOf('S:'); if ($spos -ge 0) { $dacl = $dacl.Substring(0, $spos) }; "
+        "$acl.SetSecurityDescriptorSddlForm($dacl); try { "
+        "Set-Acl -LiteralPath $p -AclObject $acl -ErrorAction Stop } "
+        "catch { & icacls $p /reset | Out-Null } } }; "
         "'ok'"
     )
 
