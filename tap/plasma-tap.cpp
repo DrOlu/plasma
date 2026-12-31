@@ -392,17 +392,7 @@ static std::atomic<bool> g_net_trace_failed{false};
 static std::mutex g_net_err_mutex;
 static std::string g_net_err;
 static std::function<void(const EVENT_RECORD&, const krabs::trace_context&)> g_net_cb;
-static std::atomic<int> g_net_dbg{0};
 static void NetEventCallback(const EVENT_RECORD& record, const krabs::trace_context& ctx) {
-    int n = g_net_dbg.fetch_add(1);
-    if (n < 5) {
-        fprintf(stderr, "NETCB n=%d id=%u ver=%u op=%u len=%u pid=%lu\n",
-                n, record.EventHeader.EventDescriptor.Id,
-                record.EventHeader.EventDescriptor.Version,
-                record.EventHeader.EventDescriptor.Opcode,
-                record.UserDataLength,
-                (unsigned long)record.EventHeader.ProcessId);
-    }
     if (g_net_cb) g_net_cb(record, ctx);
 }
 static BOOL WINAPI CtrlHandler(DWORD type) {
@@ -489,7 +479,9 @@ int main(int argc, char** argv) {
                 size_t len = record.UserDataLength;
                 if (len > 512) len = 512;
                 unsigned opcode = record.EventHeader.EventDescriptor.Id;
+                if (opcode == 0) opcode = record.EventHeader.EventDescriptor.Opcode;
                 unsigned version = record.EventHeader.EventDescriptor.Version;
+                if (version > 2) return;
                 bool v4connect = (opcode == 12 || opcode == 15);
                 bool v6connect = (opcode == 28 || opcode == 31);
                 {
@@ -541,13 +533,6 @@ int main(int argc, char** argv) {
                     v6connect ? FormatClassicV6(daddr) : FormatClassicV4(daddr)));
                 props.emplace_back(L"saddr", ToWide(
                     v6connect ? FormatClassicV6(saddr) : FormatClassicV4(saddr)));
-                int dbg_n = g_net_dbg.load();
-                if (dbg_n <= 6) {
-                    fprintf(stderr, "NETPARSE id=%u ver=%u pid=%u dport=%u daddr=%s\n",
-                            id, version, pid, (unsigned)dport,
-                            v6connect ? FormatClassicV6(daddr).c_str()
-                                      : FormatClassicV4(daddr).c_str());
-                }
             } else {
                 krabs::schema schema(record, ctx.schema_locator);
                 id = schema.event_id();
