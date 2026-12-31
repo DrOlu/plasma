@@ -464,6 +464,9 @@ static std::atomic<krabs::kernel_trace*> g_net_trace{nullptr};
 static std::atomic<bool> g_net_trace_started{false};
 static std::atomic<bool> g_net_trace_failed{false};
 static std::atomic<unsigned long long> g_net_parse_faults{0};
+static std::atomic<unsigned long long> g_net_id_hist[64];
+static std::atomic<unsigned long long> g_net_op_hist[64];
+static std::atomic<unsigned long long> g_net_code_hist[16];
 static std::mutex g_net_err_mutex;
 static std::string g_net_err;
 static std::function<void(const EVENT_RECORD&, const krabs::trace_context&)> g_net_cb;
@@ -553,11 +556,14 @@ int main(int argc, char** argv) {
                     std::lock_guard<std::mutex> plock(stats.file_mutex);
                     stats.provider_events[canonical]++;
                 }
+                g_net_id_hist[record.EventHeader.EventDescriptor.Id & 63].fetch_add(1);
+                g_net_op_hist[record.EventHeader.EventDescriptor.Opcode & 63].fetch_add(1);
                 ClassicNet cn;
                 int prc = ParseClassicNet(record, &cn);
                 if (prc == 3) return;
                 if (prc != 0) {
                     g_net_parse_faults.fetch_add(1);
+                    g_net_code_hist[prc & 15].fetch_add(1);
                     return;
                 }
                 id = cn.opcode;
@@ -843,15 +849,32 @@ int main(int argc, char** argv) {
     { std::lock_guard<std::mutex> lk(g_net_err_mutex); net_err_copy = g_net_err; }
     std::string net_err_json;
     JsonEscape(ToWide(net_err_copy), net_err_json);
+    std::string id_hist = "{";
+    std::string op_hist = "{";
+    std::string code_hist = "{";
+    for (int i = 0; i < 64; ++i) {
+        unsigned long long c = g_net_id_hist[i].load();
+        if (c) { if (id_hist.size() > 1) id_hist += ","; id_hist += "\"" + std::to_string(i) + "\":" + std::to_string(c); }
+        unsigned long long d = g_net_op_hist[i].load();
+        if (d) { if (op_hist.size() > 1) op_hist += ","; op_hist += "\"" + std::to_string(i) + "\":" + std::to_string(d); }
+    }
+    id_hist += "}"; op_hist += "}";
+    for (int i = 0; i < 16; ++i) {
+        unsigned long long c = g_net_code_hist[i].load();
+        if (c) { if (code_hist.size() > 1) code_hist += ","; code_hist += "\"" + std::to_string(i) + "\":" + std::to_string(c); }
+    }
+    code_hist += "}";
     printf("{\"ok\":true,\"events_seen\":%llu,\"matches\":%llu,"
            "\"overflow\":%s,\"providers\":%zu,\"rules\":%zu,"
            "\"enable_failed\":%d,\"network_kernel_trace\":%s,"
            "\"network_parse_faults\":%llu,"
+           "\"id_hist\":%s,\"op_hist\":%s,\"code_hist\":%s,"
            "\"network_error\":%s,\"provider_events\":%s}\n",
            stats.events.load(), stats.matches.load(),
            stats.overflow.load() ? "true" : "false", provider_total, rules.size(),
            enable_failed, net_ok ? "true" : "false",
-           g_net_parse_faults.load(), net_err_json.c_str(),
+           g_net_parse_faults.load(), id_hist.c_str(), op_hist.c_str(),
+           code_hist.c_str(), net_err_json.c_str(),
            provider_counts.str().c_str());
     return rc;
 }
