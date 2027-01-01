@@ -728,3 +728,50 @@ Integrity tooling for the embedded payload.
 | `PLASMA_SIGNER_THUMBPRINTS` | override the pinned update signers |
 | `PLASMA_TG_TOKEN` | Telegram alert token (via `notify.json` `token_env`) |
 | `WS1PW`, `WS2PW`, … | fleet inventory `password_env` values |
+
+## Enterprise 2.3.0 additions
+
+```text
+# ITDR: offline identity graph, privileged paths, response plans, sealed report
+plasma enterprise itdr --action scan --path identity.json [--apply --private-key key.pem]
+plasma enterprise itdr --action status [--public-key key.pem]
+
+# SBOM: CycloneDX/SPDX/software list + offline feed + KEV/EPSS priority
+plasma enterprise sbom --action scan --path sbom.json --file feed.json \
+  [--kev kev.json] [--epss epss.csv] [--criticality 1.5] [--apply --private-key key.pem]
+plasma enterprise sbom --action status [--public-key key.pem]
+
+# HA SQLite queue: init, enqueue, claim, heartbeat, complete, cancel, stats, status, lease
+plasma enterprise ha --action init
+plasma enterprise ha --action enqueue --extra '{"job":"scan"}' [--idempotency-key KEY]
+plasma enterprise ha --action claim --name worker-1 [--timeout 60]
+plasma enterprise ha --action heartbeat --target JOB --name worker-1
+plasma enterprise ha --action complete --target JOB --name worker-1 --value ok --extra '{"ok":true}'
+plasma enterprise ha --action lease --target leader --name node-a
+
+# Conditional SOAR playbooks (dry-run by default; approve steps pause until approved)
+plasma enterprise playflow --action list
+plasma enterprise playflow --action run --name phishing-triage --extra '{"severity":"high"}'
+plasma enterprise playflow --action run --name phishing-triage --extra '{"severity":"critical"}' --apply --value approved
+plasma enterprise playflow --action runs --limit 20
+
+# Supply chain: in-toto/SLSA attestation, verification, CycloneDX SBOM
+plasma enterprise supply --action attest --path ARTIFACT [--private-key key.pem] [--apply]
+plasma enterprise supply --action verify --path supply/attestation.json [--public-key key.pem]
+plasma enterprise supply --action sbom --path packages.json [--name plasma] [--value 2.3.0] [--apply]
+
+# Ecosystem: Terraform/Ansible/Helm/Actions templates; signed local catalog
+plasma enterprise ecosystem --action templates --out DIR [--name terraform|ansible|helm|github-actions]
+plasma enterprise ecosystem --action publish --path package.json [--private-key key.pem]
+plasma enterprise ecosystem --action catalog [--public-key key.pem]
+plasma enterprise ecosystem --action install --name PKG [--value VERSION] [--out DIR] [--public-key key.pem]
+
+# Multi-tenant/MSP isolation and quotas
+plasma enterprise tenant --action create --name "Acme Corp" [--value plan] [--extra '{"max_bytes":52428800,"max_events":100000}']
+plasma enterprise tenant --action list
+plasma enterprise tenant --action token --target TENANT
+plasma enterprise tenant --action auth --value TOKEN
+plasma enterprise tenant --action suspend|resume --target TENANT
+plasma enterprise tenant --action usage --target TENANT
+plasma enterprise tenant --action summary
+```

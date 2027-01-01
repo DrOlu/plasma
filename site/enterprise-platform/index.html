@@ -16,7 +16,7 @@
         <link rel="prev" href="../swarm-defense/">
       
       
-        <link rel="next" href="../plugin-api/">
+        <link rel="next" href="../reach10/">
       
       
         
@@ -1329,10 +1329,49 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#230-itdr-exposure-ha-soar-and-ecosystem" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3.0: ITDR, exposure, HA, SOAR and ecosystem
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reach10/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ITDR, SBOM & scale
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2446,6 +2485,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#230-itdr-exposure-ha-soar-and-ecosystem" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3.0: ITDR, exposure, HA, SOAR and ecosystem
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2730,6 +2780,18 @@ fixtures and reports ATT&amp;CK coverage.</p>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">k8s</span> <span class="p">-</span><span class="n">-action</span> <span class="n">manifests</span> <span class="p">-</span><span class="n">-out</span> <span class="n">k8s</span><span class="p">/</span> <span class="p">-</span><span class="n">-value</span> <span class="n">plasma</span><span class="p">:</span><span class="n">2</span><span class="p">.</span><span class="n">1</span><span class="p">.</span><span class="n">0</span> <span class="p">-</span><span class="n">-extra</span> <span class="s1">'{"allowed_registries":["registry.example.com"]}'</span>
 </code></pre></div>
 <p>Renders namespace, hardened Deployment (non-root, read-only root, dropped capabilities, probes), Service, ServiceAccount, ConfigMap policy and a Fail-closed ValidatingWebhookConfiguration. Replace <code>REPLACE_WITH_BASE64_CA</code> after cert-manager/CA injection.</p>
+<h2 id="230-itdr-exposure-ha-soar-and-ecosystem">2.3.0: ITDR, exposure, HA, SOAR and ecosystem<a class="headerlink" href="#230-itdr-exposure-ha-soar-and-ecosystem" title="Permanent link">&para;</a></h2>
+<p>The 2.3.0 enterprise additions extend the same lake-less model:</p>
+<ul>
+<li><code>plasma enterprise itdr</code> builds a bounded identity graph from offline exports, finds privileged paths and MFA/stale/service-account risks, emits approval-gated response plans and seals/signs reports.</li>
+<li><code>plasma enterprise sbom</code> parses CycloneDX/SPDX SBOMs, matches the offline vulnerability feed and ranks findings with KEV/EPSS and asset criticality.</li>
+<li><code>plasma enterprise ha</code> provides a WAL-mode SQLite queue with atomic claims, lease expiry reclaim, retries, idempotency and leader leases.</li>
+<li><code>plasma enterprise playflow</code> runs conditional multi-step SOAR playbooks with structured conditions (never <code>eval</code>) and approval gates.</li>
+<li><code>plasma enterprise supply</code> emits and verifies in-toto/SLSA-style attestations and CycloneDX SBOMs.</li>
+<li><code>plasma enterprise ecosystem</code> renders Terraform, Ansible, Helm and GitHub Actions templates and installs packages through a signed, digest-verified local catalog.</li>
+<li><code>plasma enterprise tenant</code> adds MSP tenant scopes, hashed tokens and byte/event quotas alongside the existing host tenant registry.</li>
+</ul>
+<p>See <a href="../reach10/">ITDR, SBOM &amp; scale</a> for schemas, commands and the honest list of capabilities that still require external certification or hardware.</p>
 
 
 

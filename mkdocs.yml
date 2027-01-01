@@ -51,6 +51,7 @@ nav:
       - Host security assessment: assess.md
       - Swarm defence: swarm-defense.md
       - Enterprise platform: enterprise-platform.md
+      - ITDR, SBOM & scale: reach10.md
       - Plugins: plugin-api.md
       - File integrity (FIM): fim.md
       - Sigma conversion: sigma.md

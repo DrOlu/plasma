@@ -4607,7 +4607,9 @@ SIEM/SOAR/ITSM/chat connectors, durable fleet jobs, quarantine and evidence
 custody, threat intel, cloud/identity normalisation, compliance WORM
 evidence, state encryption/air-gap, Kubernetes admission and provenance,
 supportability, AI governance, Linux/macOS ingestion, CIS/STIG baselines and
-detection CI. Subcommands take an --action; see each help page.""",
+detection CI, ITDR, SBOM/exposure, HA queues, conditional SOAR playbooks,
+supply-chain attestations, ecosystem templates/catalog and multi-tenant
+isolation. Subcommands take an --action; see each help page.""",
     [
         ("Status", "plasma enterprise status"),
         ("RBAC", "plasma enterprise rbac --action init --value admin"),
@@ -4666,6 +4668,27 @@ for _name, _summary, _example, _safety, _notes in [
     ("detectci", "Sigma/rule validation, shadow evaluation, fixtures and coverage", "plasma enterprise detectci --action shadow --path sensors/plasma-tap-rules.json --events events.jsonl", READ_ONLY,
      ["Shadow mode never applies or alerts; it reports which rules would match.",
       "Fixtures require positive matches and no negative matches."]),
+    ("itdr", "identity threat detection: graph, privileged paths and response plans", "plasma enterprise itdr --action scan --path identity.json --apply", LOCAL_WRITE,
+     ["Offline identity export only; never calls AD or Entra.",
+      "Findings include human-gated response plans; dry-run by default."]),
+    ("sbom", "SBOM scanning with KEV/EPSS enrichment and sealed reports", "plasma enterprise sbom --action scan --path sbom.json --file feed.json --kev kev.json --epss epss.csv", READ_ONLY,
+     ["Parses CycloneDX, SPDX or plain software lists; fully offline.",
+      "Priority combines CVSS, EPSS, KEV and asset criticality, capped at 100."]),
+    ("ha", "SQLite WAL job queue, leases, retries and leader election", "plasma enterprise ha --action enqueue --extra '{\"job\":\"scan\"}'", LOCAL_WRITE,
+     ["Multiple workers can claim safely; expired leases are reclaimed.",
+      "Failed jobs retry with exponential backoff until max-attempts."]),
+    ("playflow", "conditional SOAR playbooks with approval gates", "plasma enterprise playflow --action run --name phishing-triage --extra '{\"severity\":\"high\"}'", PLAN_GATED,
+     ["Conditions use structured operators, never eval.",
+      "Dry-run by default; approve steps pause until --apply --value approved."]),
+    ("supply", "in-toto/SLSA attestations and CycloneDX SBOM generation", "plasma enterprise supply --action attest --path plasma.exe --private-key key.pem --apply", LOCAL_WRITE,
+     ["Statements are hash-sealed and optionally Ed25519-signed.",
+      "verify checks integrity, statement shape and artifact digests."]),
+    ("ecosystem", "Terraform/Ansible/Helm/Actions templates and signed catalog", "plasma enterprise ecosystem --action templates --out ./deploy", LOCAL_WRITE,
+     ["Templates are static and offline; review before applying.",
+      "Catalog packages verify every file SHA-256 before install."]),
+    ("tenant", "multi-tenant/MSP isolation, tokens and quotas", "plasma enterprise tenant --action create --name acme", LOCAL_WRITE,
+     ["Each tenant has a scoped state directory and byte/event quota.",
+      "Tokens are stored hashed; suspended tenants fail authentication."]),
 ]:
     _add("enterprise " + _name, _c(_summary, "Enterprise subcommand: " + _summary + ". Use --action to select the operation; run with --help for all arguments.", [("Example", _example)], safety=_safety, notes=_notes))
 

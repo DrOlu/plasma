@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v2.2.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v2.3.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.2.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.3.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1393 tests</span>
+<span class="raft-badge">1408 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 47 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 49 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 37 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 38 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 
@@ -178,6 +178,14 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 2.3.0
+
+- **ITDR and exposure.** `plasma enterprise itdr` builds a bounded identity graph from offline exports, finds privileged paths and MFA/stale/service-account risks with approval-gated response plans. `plasma enterprise sbom` parses CycloneDX/SPDX SBOMs, matches the offline vulnerability feed and ranks findings with KEV/EPSS and asset criticality.
+- **HA, SOAR and supply chain.** WAL-mode SQLite queue with atomic claims/leases/retries (`enterprise ha`), conditional multi-step playbooks with approval gates (`enterprise playflow`), and in-toto/SLSA-style attestations plus CycloneDX SBOM generation and verification (`enterprise supply`).
+- **Ecosystem and MSP.** Terraform/Ansible/Helm/GitHub Actions templates, a signed local package catalog with per-file digest verification, and multi-tenant scopes/tokens/quotas (`enterprise ecosystem`, `enterprise tenant`).
+- **Boundaries.** Signed kernel/ELAM driver, third-party penetration test, SOC 2 Type II, FIPS validation, live vendor certification and real-cluster soak remain external work.
+- **Tests.** 1408 collected, 1387 passed, 21 skipped; ruff clean; bandit 0 medium/high. 333 served commands.
 
 ## What's new in 2.2.0
 

@@ -6174,6 +6174,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--allowed-tools", default=None)
         p.add_argument("--denied-tools", default=None)
         p.add_argument("--model", default=None)
+        p.add_argument("--kev", default=None, help="CISA KEV JSON for sbom scan")
+        p.add_argument("--epss", default=None, help="EPSS JSON or CSV for sbom scan")
+        p.add_argument("--criticality", type=float, default=1.0,
+                       help="asset criticality multiplier for sbom scoring")
         p.set_defaults(func=cmd_enterprise)
         return p
 
@@ -6196,6 +6200,13 @@ def build_parser() -> argparse.ArgumentParser:
         ("platform", "Linux auditd and macOS unified-log ingestion"),
         ("bench", "CIS/STIG baseline assessment, patch exposure and backup checks"),
         ("detectci", "Sigma/rule validation, shadow evaluation, fixtures and coverage"),
+        ("itdr", "identity threat detection: graph, privileged paths, response plans"),
+        ("sbom", "SBOM scanning, KEV/EPSS prioritisation and sealed reports"),
+        ("ha", "SQLite WAL job queue, leases, retries and leader election"),
+        ("playflow", "conditional SOAR playbooks with approval gates"),
+        ("supply", "in-toto/SLSA attestations and CycloneDX SBOM generation"),
+        ("ecosystem", "Terraform/Ansible/Helm/Actions templates and signed catalog"),
+        ("tenant", "multi-tenant/MSP isolation, tokens and quotas"),
     ):
         _ent_parser(_name, _help)
 

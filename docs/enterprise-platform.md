@@ -311,3 +311,17 @@ plasma enterprise k8s --action manifests --out k8s/ --value plasma:2.1.0 --extra
 ```
 
 Renders namespace, hardened Deployment (non-root, read-only root, dropped capabilities, probes), Service, ServiceAccount, ConfigMap policy and a Fail-closed ValidatingWebhookConfiguration. Replace `REPLACE_WITH_BASE64_CA` after cert-manager/CA injection.
+
+## 2.3.0: ITDR, exposure, HA, SOAR and ecosystem
+
+The 2.3.0 enterprise additions extend the same lake-less model:
+
+- `plasma enterprise itdr` builds a bounded identity graph from offline exports, finds privileged paths and MFA/stale/service-account risks, emits approval-gated response plans and seals/signs reports.
+- `plasma enterprise sbom` parses CycloneDX/SPDX SBOMs, matches the offline vulnerability feed and ranks findings with KEV/EPSS and asset criticality.
+- `plasma enterprise ha` provides a WAL-mode SQLite queue with atomic claims, lease expiry reclaim, retries, idempotency and leader leases.
+- `plasma enterprise playflow` runs conditional multi-step SOAR playbooks with structured conditions (never `eval`) and approval gates.
+- `plasma enterprise supply` emits and verifies in-toto/SLSA-style attestations and CycloneDX SBOMs.
+- `plasma enterprise ecosystem` renders Terraform, Ansible, Helm and GitHub Actions templates and installs packages through a signed, digest-verified local catalog.
+- `plasma enterprise tenant` adds MSP tenant scopes, hashed tokens and byte/event quotas alongside the existing host tenant registry.
+
+See [ITDR, SBOM & scale](reach10.md) for schemas, commands and the honest list of capabilities that still require external certification or hardware.

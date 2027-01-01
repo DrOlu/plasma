@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.0 — 2027-01-01
+
+- **ITDR (`plasma enterprise itdr`).** Offline identity exports (`plasma.itdr/1`) build a bounded graph (≤500 nodes/2,000 edges) of users, groups, roles and service accounts; finds privileged paths (depth ≤4) and flags missing MFA, stale privileged logons, old privileged passwords, disabled privileged members, privileged/old-secret service accounts and Kerberoastable services. Produces human-gated response plans and sealed/signed reports.
+- **SBOM and exposure prioritisation (`plasma enterprise sbom`).** Parses CycloneDX, SPDX and plain software lists; matches against the offline assessment feed; enriches with CISA KEV and EPSS; priority `(cvss*6 + epss*100*1.5 + kev*20) * asset_criticality` capped at 100; sealed report with tamper detection.
+- **HA SQLite job queue and leases (`plasma enterprise ha`).** WAL-mode SQLite queue with atomic claims, idempotency keys, heartbeat/lease expiry reclaim, exponential retry, cancel, stats and leader leases; 6-worker/24-job concurrency test proves exactly-once claims.
+- **Conditional SOAR playbooks (`plasma enterprise playflow`).** Multi-step playbooks with structured condition evaluator (no `eval`), safe dry-run, approval gates, built-in `set`/`assert`/`notify`/`noop`/`fail`, custom handlers, per-step error handling and bounded run journal.
+- **Supply-chain attestations (`plasma enterprise supply`).** In-toto-style statements with SLSA-style provenance, SHA-256 subjects, Ed25519 signing and verification (integrity, shape, signature requirement, artifact digests), plus CycloneDX 1.5 SBOM generation.
+- **Ecosystem (`plasma enterprise ecosystem`).** Offline Terraform, Ansible, Helm and GitHub Actions templates; signed local package catalog with traversal rejection and per-file SHA-256 verification on install.
+- **MSP multi-tenancy (`plasma enterprise tenant`).** Scoped tenant directories, byte/event quotas, hashed tokens, suspend/resume and usage summary; the existing host-tenant registry is preserved.
+- **Docs/help.** 333 commands across help/CLI/docs; new "ITDR, SBOM & scale" guide and updated PDFs/website.
+- **Honest boundary.** Signed kernel/ELAM driver, third-party pen test, SOC 2 Type II, FIPS validation, live vendor certification and real-cluster soak remain external work; 2.3.0 ships the interfaces, controls and evidence plumbing for them.
+- **Tests.** Added 15 tests (ITDR, SBOM, HA concurrency/reclaim, SOAR, supply chain, ecosystem catalog, tenants, CLI). Full suite: 1408 collected, 1387 passed, 21 skipped; ruff clean; bandit 0 medium/high.
 ## 2.2.0 — 2027-01-01
 
 - **Host security assessment (`plasma assess`).** New `plasma/assess.py` and CLI group with 7 commands (326 served commands):

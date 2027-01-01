@@ -8,20 +8,28 @@ from pathlib import Path
 
 from . import (
     aigov,
+    assess,
     bench,
     compliance_ext,
     connectors,
     console,
     cryptostore,
     detectci,
+    ecosystem,
     fleetjobs,
+    ha,
     identitycloud,
+    itdr,
     k8s,
     liveresponse,
+    msp,
     platforms,
+    playflow,
     policycode,
     rbac,
+    sbom,
     signing,
+    supplychain,
     support,
     threatintel,
 )
@@ -60,6 +68,12 @@ def enterprise_status(root):
         "compliance": safe(lambda: compliance_ext.controls(root).get("summary")),
         "k8s": safe(lambda: k8s.status(root)),
         "crypto": safe(cryptostore.status),
+        "itdr": safe(lambda: itdr.status(root)),
+        "sbom": safe(lambda: sbom.status(root)),
+        "ha": safe(lambda: ha.stats(root)),
+        "playflow": safe(playflow.list_playbooks),
+        "ecosystem": safe(lambda: ecosystem.catalog(root)),
+        "tenants": safe(lambda: msp.summary(root)),
     }
 
 
@@ -638,6 +652,201 @@ def detectci_action(args):
     return {"ok": False, "error": f"unknown detectci action: {action}"}
 
 
+# -- ITDR / SBOM / HA / playflow / supply / ecosystem / tenants ----------
+
+def _read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def itdr_action(args):
+    root = args.root
+    if args.action == "status":
+        return itdr.status(root, public_key=args.public_key)
+    if args.action == "scan":
+        if args.path:
+            doc = _read_json(args.path[0])
+        else:
+            doc = _json_arg(args.extra, None)
+        if not isinstance(doc, dict):
+            return {"ok": False, "error": "pass --path export.json"}
+        return itdr.scan(root, doc, apply=bool(args.apply),
+                         private_key=args.private_key)
+    return {"ok": False, "error": f"unknown itdr action: {args.action}"}
+
+
+def sbom_action(args):
+    root = args.root
+    if args.action == "status":
+        return sbom.status(root, public_key=args.public_key)
+    if args.action == "scan":
+        if not args.path or not args.file:
+            return {"ok": False,
+                    "error": "pass --path SBOM.json --file FEED.json"}
+        sbom_doc = _read_json(args.path[0])
+        feed = assess.load_feed(args.file, public_key=args.public_key)
+        kev_doc = _read_json(args.kev) if args.kev else None
+        epss_doc = None
+        if args.epss:
+            if str(args.epss).lower().endswith(".csv"):
+                epss_doc = Path(args.epss).read_text(encoding="utf-8")
+            else:
+                epss_doc = _read_json(args.epss)
+        report = sbom.scan(sbom_doc, feed, kev_doc=kev_doc,
+                           epss_doc=epss_doc,
+                           asset_criticality=float(args.criticality or 1.0))
+        if args.apply:
+            saved = sbom.save(root, report, private_key=args.private_key)
+            return {"ok": True, "saved": saved, "report": report}
+        return {"ok": True, "report": report}
+    return {"ok": False, "error": f"unknown sbom action: {args.action}"}
+
+
+def ha_action(args):
+    root = args.root
+    action = args.action
+    if action == "init":
+        return ha.init(root)
+    if action == "enqueue":
+        payload = _json_arg(args.extra, {})
+        return ha.enqueue(root, payload, job_id=args.name,
+                          max_attempts=int(args.max_attempts or 3),
+                          idempotency_key=args.idempotency_key)
+    if action == "claim":
+        return ha.claim(root, args.name or "worker",
+                        lease_seconds=int(args.timeout or 60))
+    if action == "heartbeat":
+        return ha.heartbeat(root, args.target or "", args.name or "worker",
+                            int(args.timeout or 60))
+    if action == "complete":
+        flag = str(args.value or "ok").lower() not in ("0", "false", "no",
+                                                       "fail", "failed")
+        return ha.complete(root, args.target or "", args.name or "worker",
+                           flag, result=_json_arg(args.extra, None))
+    if action == "cancel":
+        return ha.cancel(root, args.target or "")
+    if action == "stats":
+        return ha.stats(root)
+    if action == "status":
+        return ha.status(root, args.target or "")
+    if action == "lease":
+        return ha.acquire_lease(root, args.target or "leader",
+                                args.name or "node", int(args.timeout or 60))
+    if action == "lease-status":
+        return ha.lease_status(root, args.target or "leader")
+    return {"ok": False, "error": f"unknown ha action: {action}"}
+
+
+def playflow_action(args):
+    root = args.root
+    if args.action == "list":
+        return playflow.list_playbooks()
+    if args.action == "runs":
+        return playflow.runs(root, limit=int(args.limit or 20))
+    if args.action == "run":
+        if args.path:
+            spec = _read_json(args.path[0])
+        else:
+            spec = args.name or ""
+        approved = str(args.value or "").lower() in ("1", "true", "yes",
+                                                     "approved")
+        return playflow.execute(root, spec,
+                                context=_json_arg(args.extra, {}) or {},
+                                apply=bool(args.apply), approved=approved)
+    return {"ok": False, "error": f"unknown playflow action: {args.action}"}
+
+
+def supply_action(args):
+    root = args.root
+    action = args.action
+    if action == "attest":
+        paths = args.path or []
+        if not paths:
+            return {"ok": False, "error": "pass --path ARTIFACT"}
+        params = _json_arg(args.extra, {}) or {}
+        result = supplychain.attest(
+            paths, builder=args.target or args.name or "plasma-cli",
+            parameters=params, private_key=args.private_key)
+        if result.get("ok") and args.apply:
+            result["saved"] = supplychain.save(root, result["attestation"])
+        return result
+    if action == "verify":
+        if not args.path:
+            return {"ok": False, "error": "pass --path ATTESTATION.json"}
+        doc = _read_json(args.path[0])
+        extra = _json_arg(args.extra, {}) or {}
+        return supplychain.verify(
+            doc, public_key=args.public_key,
+            artifacts=extra.get("artifacts"),
+            require_signature=bool(extra.get("require_signature")))
+    if action == "sbom":
+        if not args.path:
+            return {"ok": False, "error": "pass --path packages.json"}
+        doc = _read_json(args.path[0])
+        packages = doc.get("packages") if isinstance(doc, dict) else doc
+        result = supplychain.sbom(packages or [], name=args.name or "plasma",
+                                  version=args.value or "")
+        if args.apply:
+            result = {"ok": True, "saved": supplychain.save(
+                root, result, name="sbom"), "sbom": result}
+        else:
+            result = {"ok": True, "sbom": result}
+        return result
+    return {"ok": False, "error": f"unknown supply action: {action}"}
+
+
+def ecosystem_action(args):
+    root = args.root
+    action = args.action
+    if action == "templates":
+        if not args.out:
+            return {"ok": False, "error": "pass --out DIR"}
+        return ecosystem.write_templates(args.out, kind=args.name)
+    if action == "publish":
+        if not args.path:
+            return {"ok": False, "error": "pass --path package.json"}
+        return ecosystem.publish(root, args.path[0],
+                                 private_key=args.private_key)
+    if action == "catalog":
+        return ecosystem.catalog(root, public_key=args.public_key)
+    if action == "install":
+        if not args.name:
+            return {"ok": False, "error": "pass --name PACKAGE"}
+        return ecosystem.install(root, args.name, version=args.value,
+                                 out=args.out,
+                                 public_key=args.public_key)
+    return {"ok": False, "error": f"unknown ecosystem action: {action}"}
+
+
+def tenant_action(args):
+    root = args.root
+    action = args.action
+    extra = _json_arg(args.extra, {}) or {}
+    if action == "create":
+        if not args.name:
+            return {"ok": False, "error": "pass --name TENANT"}
+        return msp.create(
+            root, args.name, plan=args.value or "standard",
+            max_bytes=int(extra.get("max_bytes", msp.DEFAULT_MAX_BYTES)),
+            max_events=int(extra.get("max_events",
+                                     msp.DEFAULT_MAX_EVENTS)))
+    if action == "list":
+        return msp.list_tenants(root)
+    if action == "token":
+        return msp.issue_token(root, args.target or args.name or "")
+    if action == "auth":
+        found = msp.authenticate(root, args.value or args.token or "")
+        return {"ok": bool(found), "tenant": found}
+    if action == "suspend":
+        return msp.set_status(root, args.target or "", "suspended")
+    if action == "resume":
+        return msp.set_status(root, args.target or "", "active")
+    if action == "usage":
+        return msp.usage(root, args.target or "")
+    if action == "summary":
+        return msp.summary(root)
+    return {"ok": False, "error": f"unknown tenant action: {action}"}
+
+
 HANDLERS = {
     "rbac": rbac_action,
     "policy": policy_action,
@@ -654,6 +863,13 @@ HANDLERS = {
     "platform": platform_action,
     "bench": bench_action,
     "detectci": detectci_action,
+    "itdr": itdr_action,
+    "sbom": sbom_action,
+    "ha": ha_action,
+    "playflow": playflow_action,
+    "supply": supply_action,
+    "ecosystem": ecosystem_action,
+    "tenant": tenant_action,
 }
 
 
