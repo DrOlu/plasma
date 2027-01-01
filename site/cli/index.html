@@ -955,6 +955,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../assess/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Host security assessment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../swarm-defense/" class="md-nav__link">
         
   
@@ -1835,6 +1863,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#host-security-assessment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Host security assessment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plugins-ingest-and-export" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2442,6 +2481,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#host-security-assessment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Host security assessment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#plugins-ingest-and-export" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2953,6 +3003,18 @@ plasma enterprise detectci --action validate-sigma|validate-rules|shadow|test|co
 </code></pre></div>
 <p>All actions print JSON; use <code>plasma help enterprise &lt;name&gt;</code> for examples and
 safety notes. See <a href="../enterprise-platform/">Enterprise platform</a>.</p>
+<h2 id="host-security-assessment">Host security assessment<a class="headerlink" href="#host-security-assessment" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>plasma assess inventory [--file INVENTORY.json] [--platform OS] [--apply]
+plasma assess config [--inventory FILE]
+plasma assess exposure --feed FEED.json [--inventory FILE] [--public-key KEY.pub]
+plasma assess paths [--graph] [--inventory FILE]
+plasma assess active [--target 127.0.0.1] [--ports LIST] [--tls-ports LIST] [--allowlist CIDR] --apply
+plasma assess report [--feed FILE] [--active] [--apply] [--private-key KEY]
+plasma assess status [--public-key KEY.pub]
+</code></pre></div>
+<p>Passive-first host assessment: bounded inventory, configuration findings,
+offline vulnerability matching, local attack-path graph, opt-in safe TCP/TLS
+checks and sealed reports. See <a href="../assess/">Host security assessment</a>.</p>
 <h2 id="plugins-ingest-and-export">Plugins, ingest and export<a class="headerlink" href="#plugins-ingest-and-export" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>plasma plugin list|install|verify|remove|enable|disable
 plasma plugin run &lt;name&gt; [--events PATH] [--max-events N] [--timeout S]

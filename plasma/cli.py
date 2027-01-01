@@ -4052,6 +4052,11 @@ def cmd_enterprise(args) -> int:
     return enterprise_cli.run(args, _emit)
 
 
+def cmd_assess(args) -> int:
+    from . import assess_cli
+    return assess_cli.run(args, _emit)
+
+
 def cmd_zeroday_vaccines(args) -> int:
     from . import vaccine
     try:
@@ -6193,6 +6198,54 @@ def build_parser() -> argparse.ArgumentParser:
         ("detectci", "Sigma/rule validation, shadow evaluation, fixtures and coverage"),
     ):
         _ent_parser(_name, _help)
+
+    ass = sub.add_parser(
+        "assess",
+        help="lake-less host security assessment: inventory, config, exposure, attack paths, safe active checks and signed reports")
+    asss = ass.add_subparsers(dest="assess_command", required=True)
+    _as_root = "C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma"
+
+    def _ass_parser(name, help_text):
+        p = asss.add_parser(name, help=help_text)
+        p.add_argument("--root", default=_as_root)
+        p.add_argument("--file", default=None,
+                       help="inventory JSON to import (inventory action)")
+        p.add_argument("--inventory", default=None,
+                       help="inventory JSON path (default: saved inventory)")
+        p.add_argument("--feed", default=None,
+                       help="offline vulnerability feed JSON")
+        p.add_argument("--platform", default=None)
+        p.add_argument("--public-key", default=None)
+        p.add_argument("--private-key", default=None)
+        p.add_argument("--apply", action="store_true")
+        p.add_argument("--graph", action="store_true")
+        return p
+
+    p_inv = _ass_parser("inventory", "collect or import a bounded host inventory")
+    p_inv.set_defaults(func=cmd_assess)
+    p_cfg = _ass_parser("config", "configuration and misconfiguration findings")
+    p_cfg.set_defaults(func=cmd_assess)
+    p_exp = _ass_parser("exposure", "match installed software against an offline vulnerability feed")
+    p_exp.set_defaults(func=cmd_assess)
+    p_path = _ass_parser("paths", "local attack-path graph and findings")
+    p_path.set_defaults(func=cmd_assess)
+    p_act = _ass_parser("active", "opt-in safe active TCP/TLS checks (no exploitation)")
+    p_act.add_argument("--target", default="127.0.0.1")
+    p_act.add_argument("--ports", default=None)
+    p_act.add_argument("--tls-ports", default=None)
+    p_act.add_argument("--allowlist", default=None)
+    p_act.add_argument("--timeout", type=float, default=1.0)
+    p_act.set_defaults(func=cmd_assess)
+    p_rep = _ass_parser("report", "combined risk report with remediation and evidence")
+    p_rep.add_argument("--target", default="127.0.0.1")
+    p_rep.add_argument("--ports", default=None)
+    p_rep.add_argument("--tls-ports", default=None)
+    p_rep.add_argument("--allowlist", default=None)
+    p_rep.add_argument("--timeout", type=float, default=1.0)
+    p_rep.add_argument("--active", action="store_true")
+    p_rep.set_defaults(func=cmd_assess)
+    p_st = _ass_parser("status", "show saved inventory/report integrity and risk")
+    p_st.set_defaults(func=cmd_assess)
 
     aud = sub.add_parser("audit", help="agent activity audit (serve + ledger), filterable by session")
     aud.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")

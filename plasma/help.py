@@ -72,6 +72,7 @@ GROUPS = [
         "whids", "identity", "tap", "trace", "sigma", "canary", "memory", "fim",
         "deep", "observe", "chain", "coverage", "store", "watch", "notify",
         "query", "tree", "summarize", "detect", "swarm", "edge", "zeroday",
+        "assess",
     ]),
     ("respond", "Response and prevention", [
         "actuate", "playbook", "enforce", "protect", "prevent", "intercept",
@@ -4667,5 +4668,44 @@ for _name, _summary, _example, _safety, _notes in [
       "Fixtures require positive matches and no negative matches."]),
 ]:
     _add("enterprise " + _name, _c(_summary, "Enterprise subcommand: " + _summary + ". Use --action to select the operation; run with --help for all arguments.", [("Example", _example)], safety=_safety, notes=_notes))
+
+_add("assess", _c(
+    "lake-less host security assessment",
+    """Passive-first per-host security assessment: bounded software/service/port/
+user inventory, configuration and misconfiguration analysis, offline
+vulnerability exposure matching, local attack-path graph, opt-in safe active
+TCP/TLS checks and a signed risk report.  No exploitation, brute force or
+arbitrary scanning.""",
+    [
+        ("Collect inventory", "plasma assess inventory --apply"),
+        ("Config findings", "plasma assess config"),
+        ("Signed report", "plasma assess report --feed vuln.json --apply --private-key key.pem"),
+    ],
+    safety=LOCAL_WRITE,
+    notes=["Inventory, findings and reports are bounded and hash-sealed under assess/.",
+           "Active checks default to loopback and require --apply; no payloads or auth attempts."],
+    see_also=["assess inventory", "assess report", "bench", "posture"],
+))
+
+for _aname, _asum, _aex in [
+    ("inventory", "collect or import a bounded host inventory",
+     "plasma assess inventory --apply"),
+    ("config", "configuration and misconfiguration findings",
+     "plasma assess config --inventory inventory.json"),
+    ("exposure", "match installed software against an offline vulnerability feed",
+     "plasma assess exposure --feed vuln.json --public-key feed.pub"),
+    ("paths", "local attack-path graph and findings",
+     "plasma assess paths --graph"),
+    ("active", "opt-in safe active TCP/TLS checks",
+     "plasma assess active --apply --target 127.0.0.1"),
+    ("report", "combined risk report with remediation and evidence",
+     "plasma assess report --feed vuln.json --apply --private-key key.pem"),
+    ("status", "show saved inventory/report integrity and risk",
+     "plasma assess status --root C:\\ProgramData\\Plasma"),
+]:
+    _add("assess " + _aname, _c(_asum,
+        "Host security assessment: " + _asum + ". All output is bounded JSON; active checks are opt-in.",
+        [("Example", _aex)], safety=READ_ONLY if _aname in ("config", "exposure", "paths", "status") else LOCAL_WRITE,
+        notes=["No exploitation, credential guessing or arbitrary scanning."]))
 
 # END_OF_HELP_SOURCE

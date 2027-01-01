@@ -953,6 +953,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../assess/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Host security assessment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../swarm-defense/" class="md-nav__link">
         
   
@@ -1865,6 +1893,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#220-2027-01-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2.0 — 2027-01-01
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#210-2027-01-01" class="md-nav__link">
@@ -3262,6 +3301,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#220-2027-01-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2.0 — 2027-01-01
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#210-2027-01-01" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4635,6 +4685,17 @@
 
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<h2 id="220-2027-01-01">2.2.0 — 2027-01-01<a class="headerlink" href="#220-2027-01-01" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Host security assessment (<code>plasma assess</code>).</strong> New <code>plasma/assess.py</code> and CLI group with 7 commands (326 served commands):</li>
+<li><strong>Bounded inventory.</strong> Windows PowerShell collector (OS, hotfixes, installed software, services, listening ports, local admins/users, SMB shares, firewall profiles, scheduled tasks, SMB/Defender/UAC/TLS config) plus Linux/macOS package collector and JSON import. Normalised, capped (500 items, 200 ports, trimmed ~1.5 MB) and hash/signature-sealed under <code>assess/</code>.</li>
+<li><strong>Configuration findings.</strong> Wildcard-exposed management ports, SMB signing disabled/guest enabled, firewall disabled, privileged service binaries in user-writable paths, unquoted service paths, user-writable scheduled tasks, world-writable shares, excessive local admins, weak TLS, Defender/UAC disabled, passwordless enabled users; each with evidence, remediation, ATT&amp;CK and CIS/STIG/PCI/SOC2 mappings.</li>
+<li><strong>Offline vulnerability exposure.</strong> Version-range/explicit-version matching against a signed-or-unsigned <code>plasma.assess.vulnfeed/1</code> feed; CVSS, EPSS and known-exploit weighting; no cloud dependency.</li>
+<li><strong>Local attack-path graph.</strong> Bounded graph (≤300 nodes/600 edges) of users, services, binaries, shares, ports and SYSTEM/root with path findings (service binary hijack, writable task, writable share, admin blast radius, exposed management surface).</li>
+<li><strong>Safe active checks (opt-in).</strong> Loopback by default; non-loopback requires allowlist CIDR; TCP connect and TLS handshake only; weak TLS, self-signed and expiring/expired certificate findings. No payloads, auth attempts, brute force or arbitrary scanning.</li>
+<li><strong>Sealed risk report.</strong> Combined 0–100 score and grade, severity summary, remediation plan, inventory/attack-path/active summaries; optional Ed25519 signature; <code>status</code> verifies seals/signatures.</li>
+<li><strong>Tests.</strong> Added 8 assessment tests covering inventory normalisation, collector injection, config rules, version/exposure matching, signed feed tamper rejection, graph/path findings, allowlist enforcement, live local TCP/TLS probes, sealed report tamper detection and CLI flow. Full suite: 1393 collected, 1372 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <h2 id="210-2027-01-01">2.1.0 — 2027-01-01<a class="headerlink" href="#210-2027-01-01" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Real identity flows.</strong> OIDC authorization-code flow with PKCE, discovery, token exchange and RS256/384/512 JWKS ID-token verification (issuer/audience/expiry/nonce); console <code>/sso/login</code> and <code>/sso/callback</code> with group→role mapping via environment-named client secret. SCIM 2.0 <code>/scim/v2/Users</code> GET/POST with bearer token.</li>

@@ -78,6 +78,22 @@ plasma enterprise detectci --action validate-sigma|validate-rules|shadow|test|co
 All actions print JSON; use `plasma help enterprise <name>` for examples and
 safety notes. See [Enterprise platform](enterprise-platform.md).
 
+## Host security assessment
+
+```text
+plasma assess inventory [--file INVENTORY.json] [--platform OS] [--apply]
+plasma assess config [--inventory FILE]
+plasma assess exposure --feed FEED.json [--inventory FILE] [--public-key KEY.pub]
+plasma assess paths [--graph] [--inventory FILE]
+plasma assess active [--target 127.0.0.1] [--ports LIST] [--tls-ports LIST] [--allowlist CIDR] --apply
+plasma assess report [--feed FILE] [--active] [--apply] [--private-key KEY]
+plasma assess status [--public-key KEY.pub]
+```
+
+Passive-first host assessment: bounded inventory, configuration findings,
+offline vulnerability matching, local attack-path graph, opt-in safe TCP/TLS
+checks and sealed reports. See [Host security assessment](assess.md).
+
 ## Plugins, ingest and export
 
 ```text

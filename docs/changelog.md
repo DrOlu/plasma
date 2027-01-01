@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0 — 2027-01-01
+
+- **Host security assessment (`plasma assess`).** New `plasma/assess.py` and CLI group with 7 commands (326 served commands):
+  - **Bounded inventory.** Windows PowerShell collector (OS, hotfixes, installed software, services, listening ports, local admins/users, SMB shares, firewall profiles, scheduled tasks, SMB/Defender/UAC/TLS config) plus Linux/macOS package collector and JSON import. Normalised, capped (500 items, 200 ports, trimmed ~1.5 MB) and hash/signature-sealed under `assess/`.
+  - **Configuration findings.** Wildcard-exposed management ports, SMB signing disabled/guest enabled, firewall disabled, privileged service binaries in user-writable paths, unquoted service paths, user-writable scheduled tasks, world-writable shares, excessive local admins, weak TLS, Defender/UAC disabled, passwordless enabled users; each with evidence, remediation, ATT&CK and CIS/STIG/PCI/SOC2 mappings.
+  - **Offline vulnerability exposure.** Version-range/explicit-version matching against a signed-or-unsigned `plasma.assess.vulnfeed/1` feed; CVSS, EPSS and known-exploit weighting; no cloud dependency.
+  - **Local attack-path graph.** Bounded graph (≤300 nodes/600 edges) of users, services, binaries, shares, ports and SYSTEM/root with path findings (service binary hijack, writable task, writable share, admin blast radius, exposed management surface).
+  - **Safe active checks (opt-in).** Loopback by default; non-loopback requires allowlist CIDR; TCP connect and TLS handshake only; weak TLS, self-signed and expiring/expired certificate findings. No payloads, auth attempts, brute force or arbitrary scanning.
+  - **Sealed risk report.** Combined 0–100 score and grade, severity summary, remediation plan, inventory/attack-path/active summaries; optional Ed25519 signature; `status` verifies seals/signatures.
+- **Tests.** Added 8 assessment tests covering inventory normalisation, collector injection, config rules, version/exposure matching, signed feed tamper rejection, graph/path findings, allowlist enforcement, live local TCP/TLS probes, sealed report tamper detection and CLI flow. Full suite: 1393 collected, 1372 passed, 21 skipped; ruff clean; bandit 0 medium/high.
 ## 2.1.0 — 2027-01-01
 
 - **Real identity flows.** OIDC authorization-code flow with PKCE, discovery, token exchange and RS256/384/512 JWKS ID-token verification (issuer/audience/expiry/nonce); console `/sso/login` and `/sso/callback` with group→role mapping via environment-named client secret. SCIM 2.0 `/scim/v2/Users` GET/POST with bearer token.
