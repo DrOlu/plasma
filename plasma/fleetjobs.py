@@ -205,9 +205,14 @@ def _default_executor(job: dict, target: str | None, timeout: int) -> dict:
         return {"ok": False, "exit_code": 2, "error": "command not allowed"}
     code = ("import sys; from plasma.cli import main; "
             "sys.exit(main(sys.argv[1:]))")
+    # A frozen PyInstaller executable is already the Plasma CLI and does not
+    # accept Python's -c flag; invoke it directly.  Source checkouts use the
+    # interpreter with the tiny -c launcher.
+    launch = ([sys.executable, *argv] if getattr(sys, "frozen", False)
+              else [sys.executable, "-c", code, *argv])
     started = time.time()
     try:
-        proc = subprocess.run([sys.executable, "-c", code, *argv],
+        proc = subprocess.run(launch,
                               capture_output=True, text=True, timeout=timeout,
                               check=False, env={**os.environ,
                                                "PLASMA_TARGET":

@@ -115,3 +115,26 @@ def test_cli_new_actions(tmp_path, capsys):
                    "--action", "spool"])
     assert rc == 0
     assert json.loads(capsys.readouterr().out)["count"] == 0
+
+
+def test_fleet_default_executor_uses_exe_when_frozen(monkeypatch, tmp_path):
+    import sys as _sys
+
+    from plasma import fleetjobs
+    captured = {}
+
+    class FakeProc:
+        returncode = 0
+        stdout = '{"ok": true}'
+        stderr = ""
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        return FakeProc()
+
+    monkeypatch.setattr(fleetjobs.subprocess, "run", fake_run)
+    monkeypatch.setattr(_sys, "frozen", True, raising=False)
+    result = fleetjobs._default_executor(
+        {"kind": "local", "command": ["health"]}, "WS1", 30)
+    assert result["ok"] is True
+    assert captured["argv"] == [_sys.executable, "health"]

@@ -13,7 +13,7 @@ The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1384 tests</span>
+<span class="raft-badge">1385 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -182,7 +182,7 @@ model and schemas.
 ## What's new in 2.1.0
 
 - **Identity and HA hardening.** Real OIDC authorization-code + PKCE login with JWKS verification, SCIM 2.0 Users endpoints, fleet worker leases/heartbeats/reclaim, connector retry spool, Linux/macOS process snapshot collector and hardened Kubernetes manifests.
-- **Tests.** 1384 collected, 1363 passed, 21 skipped; ruff clean; bandit 0 medium/high.
+- **Tests.** 1385 collected, 1364 passed, 21 skipped; ruff clean; bandit 0 medium/high.
 
 ## What's new in 2.0.0
 

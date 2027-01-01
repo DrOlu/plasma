@@ -8,7 +8,6 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -20,7 +19,6 @@ def _b64(data: bytes) -> str:
 
 
 def _rsa_material():
-    from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     numbers = key.public_key().public_numbers()
@@ -125,7 +123,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def test_console_oidc_login_callback_and_scim(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
-    admin = rbac.init(root)
+    rbac.init(root)
     key, jwk = _rsa_material()
     meta = _metadata()
     holder = {}

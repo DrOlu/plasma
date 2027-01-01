@@ -4642,7 +4642,8 @@
 <li><strong>Connector outbox.</strong> Failed deliveries are spooled (bounded) and retried with exponential backoff via <code>connector --action spool|flush</code>.</li>
 <li><strong>User-mode Linux/macOS collector.</strong> Process snapshot from <code>ps</code> with stateful new-process diffing and suspicious-command findings; <code>platform --action snapshot|collect</code>.</li>
 <li><strong>Kubernetes production manifests.</strong> <code>k8s --action manifests</code> renders hardened Deployment, Service, ServiceAccount, policy ConfigMap and fail-closed ValidatingWebhookConfiguration.</li>
-<li><strong>Tests.</strong> Added OIDC/JWKS/SCIM integration tests (mock IdP) and HA lease, spool, native parser and manifest tests. Full suite: 1384 collected, 1363 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+<li><strong>Frozen-exe fleet fix (live WS1).</strong> Fleet default executor now invokes the built Plasma executable directly when frozen instead of passing Python's <code>-c</code> flag; verified a real Windows <code>health</code> job reaches <code>succeeded</code>.</li>
+<li><strong>Tests.</strong> Added OIDC/JWKS/SCIM integration tests (mock IdP), HA lease, spool, native parser, manifest and frozen-executor tests. Full suite: 1384 collected, 1363 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
 </ul>
 <h2 id="200-2027-01-01">2.0.0 — 2027-01-01<a class="headerlink" href="#200-2027-01-01" title="Permanent link">&para;</a></h2>
 <ul>
