@@ -238,9 +238,7 @@ function ConvertTo-PyNumber {
     }
     $inv = [Globalization.CultureInfo]::InvariantCulture
     if ($Value -is [decimal]) {
-        $d = [decimal]$Value
-        if ($d -eq [math]::Truncate($d)) { return $d.ToString([Globalization.CultureInfo]::InvariantCulture) + '.0' }
-        return $d.ToString($inv)
+        return ([decimal]$Value).ToString($inv)
     }
     if ($Value -is [double] -or $Value -is [single]) {
         $d = [double]$Value
