@@ -33,8 +33,9 @@ MAX_GRAPH_EDGES = 600
 USER_WRITABLE = (
     "\\users\\", "\\temp\\", "\\appdata\\", "\\programdata\\",
     "\\windows\\temp\\", "/tmp/", "/var/tmp/", "/home/", "/users/",
-    "/private/tmp/",
+    "/private/tmp/",  # nosec B108 - path-marker strings, not temp writes
 )
+WILDCARD_ADDRESSES = ("0.0.0.0", "::", "[::]", "*", "")  # nosec B104 - comparison values
 RISKY_PORTS = {21, 23, 135, 139, 445, 1433, 3389, 5900, 5985, 5986,
                6379, 3306, 5432, 27017}
 DEFAULT_TLS_PORTS = {443, 636, 993, 995, 8443, 9443}
@@ -474,8 +475,8 @@ def config_findings(inventory: dict) -> list[dict]:
     findings: list[dict] = []
     cfg = inv.get("config") or {}
     ports = inv.get("ports") or []
-    exposed = [p for p in ports if str(p.get("address") or "*") in (
-        "0.0.0.0", "::", "[::]", "*", "")]
+    exposed = [p for p in ports if str(p.get("address") or "*") in
+               WILDCARD_ADDRESSES]
     exposed_risky = [p for p in exposed if p.get("port") in RISKY_PORTS]
     if exposed_risky:
         names = ", ".join(f"{p.get('address')}:{p.get('port')}"
@@ -850,8 +851,7 @@ def attack_paths(inventory: dict) -> dict:
             ["T1078.003"], category="attack_path"))
     for port in inv.get("ports") or []:
         if port.get("port") in (445, 3389, 5985, 5986) and str(
-                port.get("address") or "*") in ("0.0.0.0", "::", "[::]", "*",
-                                                 ""):
+                port.get("address") or "*") in WILDCARD_ADDRESSES:
             pid = f"port:{port.get('port')}"
             node(pid, "port", f"tcp/{port.get('port')}", 5)
             node("external", "network", "network attacker", 5)
