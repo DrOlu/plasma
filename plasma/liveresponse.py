@@ -248,9 +248,16 @@ def device_policy(root, action: str = "status", allow_usb: bool = True,
                          "3" if allow_usb else "4", "/f"]}
         if not apply:
             return {"ok": True, "dry_run": True, "plan": plan}
-        result = _run_argv(plan["argv"], runner=runner) if runner else {
-            "ok": True, "simulated": True,
-            "note": "policy recorded; apply on Windows with a runner or reg"}
+        if runner is not None:
+            result = _run_argv(plan["argv"], runner=runner)
+        elif os.name == "nt":
+            result = _run_argv(plan["argv"])
+        else:
+            result = {"ok": False, "error": "device policy apply requires "
+                                           "Windows or an injected runner"}
+        if not result.get("ok"):
+            return {"ok": False, "dry_run": False, "plan": plan,
+                    "result": result}
         doc = {"schema": 1, "usb_storage_allowed": bool(allow_usb),
                "updated_at": _now(), "applied": bool(result.get("ok")),
                "reason": reason[:300], "plan": plan}
@@ -281,7 +288,9 @@ def collect_evidence(root, case: str, paths: list[str],
             files.append({"path": str(source), "error": "budget exceeded"})
             continue
         total += take
-        digest = hashlib.sha256(source.read_bytes()[:take]).hexdigest()
+        with source.open("rb") as handle:
+            head = handle.read(take)
+        digest = hashlib.sha256(head).hexdigest()
         files.append({"path": str(source), "size": size, "captured": take,
                       "sha256": digest})
     plan = {"case": case, "files": files, "total_bytes": total}
@@ -309,7 +318,8 @@ def collect_evidence(root, case: str, paths: list[str],
             prev = chain[-1]["hash"]
             continue
         source = Path(item["path"])
-        captured = source.read_bytes()[:item["captured"]]
+        with source.open("rb") as handle:
+            captured = handle.read(item["captured"])
         target = base / f"{index:03d}-{source.name}"
         target.write_bytes(captured)
         record = {"seq": len(chain) + 1, "path": str(source),
@@ -351,8 +361,9 @@ def verify_evidence(manifest_path) -> dict:
             if not file_path.exists():
                 return {"ok": False, "error": "bundle file missing",
                         "seq": item.get("seq")}
-            digest = hashlib.sha256(file_path.read_bytes()[:item.get(
-                "captured", 0)]).hexdigest()
+            with file_path.open("rb") as handle:
+                digest = hashlib.sha256(
+                    handle.read(item.get("captured", 0))).hexdigest()
             if digest != item.get("sha256"):
                 return {"ok": False, "error": "bundle hash mismatch",
                         "seq": item.get("seq")}

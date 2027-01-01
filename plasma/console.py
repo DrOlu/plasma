@@ -27,6 +27,9 @@ def _json_response(handler, code: int, body: dict, cookie: str | None = None):
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(data)))
     handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("X-Frame-Options", "DENY")
+    handler.send_header("Referrer-Policy", "no-referrer")
     if cookie:
         handler.send_header("Set-Cookie",
                             f"{COOKIE}={cookie}; HttpOnly; SameSite=Lax; Path=/")
@@ -40,6 +43,11 @@ def _html(handler, code: int, body: str):
     handler.send_header("Content-Type", "text/html; charset=utf-8")
     handler.send_header("Content-Length", str(len(data)))
     handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("X-Frame-Options", "DENY")
+    handler.send_header("Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline'; "
+                        "style-src 'unsafe-inline'")
     handler.end_headers()
     handler.wfile.write(data)
 

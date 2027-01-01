@@ -162,7 +162,7 @@ store so existing identity, swarm and estate correlation can use them.
 ```powershell
 plasma enterprise k8s --action policy-set --extra '{"allowed_registries":["registry.example.com"],"require_digest":true}'
 plasma enterprise k8s --action validate --path admissionreview.json
-plasma enterprise k8s --action serve --host 0.0.0.0 --port 8443 --cert tls.crt --tls-key tls.key
+plasma enterprise k8s --action serve --host 127.0.0.1 --port 8443 --cert tls.crt --tls-key tls.key
 plasma enterprise k8s --action runtime-ingest --path audit.json --apply
 plasma enterprise k8s --action verify-provenance --value registry.example.com/app@sha256:... --path provenance.json --public-key cosign.pub --apply
 plasma enterprise k8s --action sign-provenance --path provenance.json --private-key key.pem --out signed.json

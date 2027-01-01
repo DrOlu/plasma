@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import ssl
 import threading
@@ -273,7 +274,7 @@ def make_admission_server(root, host: str = "127.0.0.1", port: int = 8443,
     return server
 
 
-def serve_admission(root, host: str = "0.0.0.0", port: int = 8443,
+def serve_admission(root, host: str = "127.0.0.1", port: int = 8443,
                     cert: str | None = None, key: str | None = None) -> None:
     if not cert or not key:
         raise ValueError("admission webhook requires --cert and --key")
@@ -415,7 +416,7 @@ def registry_manifest_digest(image_ref: str, transport=None,
     url = f"{scheme}://{registry}/v2/{repo}/manifests/{reference}"
     headers = {"Accept": "application/vnd.oci.image.manifest.v1+json, "
                          "application/vnd.docker.distribution.manifest.v2+json"}
-    token = __import__("os").environ.get(token_env)
+    token = os.environ.get(token_env)
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if transport is None:

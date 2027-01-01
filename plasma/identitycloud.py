@@ -124,9 +124,9 @@ def _aws(record: dict) -> dict:
 def _gcp(record: dict) -> dict:
     payload = record.get("protoPayload") if isinstance(
         record.get("protoPayload"), dict) else {}
-    method = payload.get("methodName") or record.get("operation", {}).get(
-        "id") if isinstance(record.get("operation"), dict) else \
-        payload.get("methodName", "")
+    operation = record.get("operation") if isinstance(
+        record.get("operation"), dict) else {}
+    method = payload.get("methodName") or operation.get("id") or ""
     status = payload.get("status") if isinstance(payload.get("status"),
                                                  dict) else {}
     code = status.get("code", 0)

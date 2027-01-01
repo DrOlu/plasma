@@ -134,7 +134,10 @@ def parse_plain(text: str, source: str = "manual") -> list[dict]:
         value = value.strip().lower()
         kind = kind.strip().lower()
         if kind not in ("ip", "domain", "url", "sha256", "sha1", "md5"):
-            kind = _type_for("", "", value) or "domain"
+            if URL_RE.match(value):
+                kind = "url"
+            else:
+                kind = _type_for("", "", value) or "domain"
         if value:
             items.append({"type": kind, "value": value, "source": source,
                           "confidence": 60, "name": ""})
@@ -179,10 +182,14 @@ def import_indicators(root, items: list[dict], source: str = "manual",
                 not value or len(value) > 2048:
             skipped += 1
             continue
+        try:
+            confidence = int(item.get("confidence") or 50)
+        except (TypeError, ValueError):
+            confidence = 50
         record = {"type": kind, "value": value,
                   "source": str(item.get("source") or source)[:60],
                   "name": str(item.get("name") or "")[:160],
-                  "confidence": max(0, min(100, int(item.get("confidence") or 50))),
+                  "confidence": max(0, min(100, confidence)),
                   "valid_from": item.get("valid_from"),
                   "valid_until": item.get("valid_until"),
                   "imported_at": _now()}

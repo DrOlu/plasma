@@ -389,7 +389,8 @@ def compliance_action(args):
             frameworks = [part.strip() for part in args.value.split(",")
                           if part.strip()]
         return compliance_ext.worm_export(root, frameworks=frameworks,
-                                          private_key=args.private_key)
+                                          private_key=args.private_key,
+                                          case=args.case)
     if action == "worm-verify":
         return compliance_ext.worm_verify(root, public_key=args.public_key)
     if action == "legalhold":
@@ -452,7 +453,7 @@ def k8s_action(args):
                                   "namespace": args.value or "default"}}
         return k8s.admission_review(review, k8s.load_policy(root))
     if action == "serve":
-        k8s.serve_admission(root, args.host or "0.0.0.0",
+        k8s.serve_admission(root, args.host or "127.0.0.1",
                             int(args.port), args.cert, args.tls_key)
         return {"ok": True, "serving": True}
     if action == "runtime-ingest":
@@ -465,8 +466,9 @@ def k8s_action(args):
             result["written"] = len(result["rows"])
         return result
     if action == "verify-provenance":
-        prov = json.loads(Path(paths[0] if paths else args.path).read_text(
-            encoding="utf-8-sig"))
+        if not paths:
+            return {"ok": False, "error": "pass the provenance JSON with --path"}
+        prov = json.loads(Path(paths[0]).read_text(encoding="utf-8-sig"))
         registry_digest = None
         if args.apply:
             fetched = k8s.registry_manifest_digest(args.value or "")

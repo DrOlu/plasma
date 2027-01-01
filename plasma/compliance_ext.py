@@ -8,6 +8,7 @@ Extends the existing evidence exporter with:
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import time
@@ -168,7 +169,7 @@ def _held_cases(root) -> set[str]:
 
 
 def worm_export(root, frameworks=None, private_key=None,
-                include_controls: bool = True) -> dict:
+                include_controls: bool = True, case: str | None = None) -> dict:
     from . import evidence
     directory = _worm_dir(root)
     directory.mkdir(parents=True, exist_ok=True)
@@ -188,7 +189,7 @@ def worm_export(root, frameworks=None, private_key=None,
     entry = {"seq": seq, "ts": _now(), "file": filename, "sha256": digest,
              "prev": prev, "frameworks": sorted((bundle.get("frameworks") or
                                                  {}).keys()),
-             "legal_hold": False}
+             "legal_hold": False, "case": str(case or "")[:120]}
     signature = None
     if private_key:
         signature = signing.sign_bytes(
@@ -243,7 +244,7 @@ def retention_purge(root, days: int = 365, apply: bool = False) -> dict:
     candidates = []
     for row in _rows(root):
         try:
-            stamp = time.mktime(time.strptime(
+            stamp = calendar.timegm(time.strptime(
                 str(row.get("ts")), "%Y-%m-%dT%H:%M:%SZ"))
         except (ValueError, OverflowError):
             continue

@@ -40,6 +40,10 @@ persisted update machine stays in `plasma/statemachine.py`):
 | **Edge push target** | `new → applied` / `in_sync` / `drifted` / `failed` / `restored` | `edge_push_state` (10 target types incl. ModSecurity/HAProxy runtime/CrowdSec LAPI/Cloudflare/AWS WAF) |
 | **Indicator bundle** | `unsigned → signed → verified`; `tampered` | `indicator_bundle_state` |
 | **Self-protection** (1.38.0) | `unhardened → hardened` / `restoring`; `failed` | `selfprotect_state`; `state audit` checks `selfprotect-state.json` |
+| **Fleet job** (2.0.0) | `queued → running → retry → succeeded / partial / failed / cancelled`; retry from terminal | `FLEET_JOB`; atomic claim lock and bounded per-target results |
+| **Quarantine item** (2.0.0) | `quarantined → restored` | `QUARANTINE_ITEM`; hash-verified restore |
+| **Policy bundle** (2.0.0) | `untracked → applied → drifted → rolled_back` | `POLICY_BUNDLE`; signed apply, drift and config-snapshot rollback |
+| **WORM evidence chain** (2.0.0) | `empty → sealed → tampered / rewritten` | `WORM_CHAIN`; legal-hold-aware retention rebuild |
 
 ```powershell
 plasma state machines                 # full catalog as JSON (name/states/transitions)

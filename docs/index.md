@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v1.40.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v2.0.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v1.40.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.0.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1369 tests</span>
+<span class="raft-badge">1377 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 44 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 45 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 34 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 35 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 
@@ -178,6 +178,11 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 2.0.0
+
+- **Code and security review.** Four more implicit state machines (`fleet_job`, `quarantine_item`, `policy_bundle`, `worm_chain`), atomic fleet-job claims, policy rollback restoring config snapshots, fail-closed USB policy apply, bounded evidence reads, legal-hold-aware retention, diagnostics secret redaction, console security headers, safer Kubernetes defaults and input edge-case fixes.
+- **Tests.** 1377 collected, 1356 passed, 21 skipped; ruff clean; bandit 0 medium/high. 318 served commands.
 
 ## What's new in 1.40.0
 

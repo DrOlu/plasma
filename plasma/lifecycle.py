@@ -574,11 +574,61 @@ def indicator_bundle_state(bundle: dict, verified: bool | None = None) -> str:
     return "signed"
 
 
+FLEET_JOB = Machine(
+    name="fleet_job",
+    states=("queued", "running", "retry", "succeeded", "partial", "failed",
+            "cancelled"),
+    initial="queued",
+    terminal=("succeeded", "failed", "cancelled"),
+    transitions={
+        "queued": ("running", "cancelled"),
+        "running": ("succeeded", "partial", "failed", "retry", "cancelled"),
+        "retry": ("running", "retry", "cancelled"),
+        "partial": ("queued",),
+        "failed": ("queued",),
+        "cancelled": ("queued",),
+        "succeeded": (),
+    },
+)
+
+QUARANTINE_ITEM = Machine(
+    name="quarantine_item",
+    states=("quarantined", "restored"),
+    initial="quarantined",
+    terminal=("restored",),
+    transitions={"quarantined": ("restored",), "restored": ()},
+)
+
+POLICY_BUNDLE = Machine(
+    name="policy_bundle",
+    states=("untracked", "applied", "drifted", "rolled_back"),
+    initial="untracked",
+    transitions={
+        "untracked": ("applied", "drifted"),
+        "applied": ("applied", "drifted", "rolled_back"),
+        "drifted": ("applied", "rolled_back"),
+        "rolled_back": ("applied",),
+    },
+)
+
+WORM_CHAIN = Machine(
+    name="worm_chain",
+    states=("empty", "sealed", "tampered", "rewritten"),
+    initial="empty",
+    transitions={
+        "empty": ("sealed",),
+        "sealed": ("sealed", "tampered", "rewritten"),
+        "tampered": ("rewritten",),
+        "rewritten": ("sealed", "rewritten"),
+    },
+)
+
 MACHINES = (
     SERVE_REQUEST, PLAN, APPROVAL, ENFORCE, PREVENT, WHIDS, FIM, CANARY,
     DRIFT, IDENTITY_SCHEDULE, CAPTURE, FLEET, KILLSWITCH, TENANT, RING,
     BLOCKLIST_ENTRY, EDGE_FOLLOW_LOG, HEARTBEAT_CHAIN, INBOX_ROW, JOB,
-    EDGE_PUSH_TARGET, INDICATOR_BUNDLE, SELF_PROTECT,
+    EDGE_PUSH_TARGET, INDICATOR_BUNDLE, SELF_PROTECT, FLEET_JOB,
+    QUARANTINE_ITEM, POLICY_BUNDLE, WORM_CHAIN,
 )
 
 

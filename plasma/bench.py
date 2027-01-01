@@ -86,8 +86,10 @@ def patch_exposure(patches: list[dict], vulnerabilities: list[dict]) -> dict:
         if not isinstance(vuln, dict):
             continue
         cve = str(vuln.get("cve") or vuln.get("id") or "").upper()
-        fixes = [str(x).upper() for x in (vuln.get("fixed_by") or
-                                          vuln.get("kb") or [])]
+        raw_fixes = vuln.get("fixed_by") or vuln.get("kb") or []
+        if isinstance(raw_fixes, str):
+            raw_fixes = [raw_fixes]
+        fixes = [str(x).upper() for x in raw_fixes if str(x).strip()]
         if not fixes:
             fixes = [str(vuln.get("patch") or "").upper()] if vuln.get(
                 "patch") else []

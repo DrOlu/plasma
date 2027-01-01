@@ -112,6 +112,17 @@ def diagnostics(root, out=None) -> dict:
     summary["selfprotect"] = _safe(
         lambda: selfprotect.status(root, include_binary=False))
     summary["state_audit"] = _safe(lambda: stateaudit.audit(root))
+    def scrub(value):
+        sensitive = ("token", "secret", "password", "api_key", "private_key",
+                     "routing_key", "credential")
+        if isinstance(value, dict):
+            return {key: ("[REDACTED]" if any(word in str(key).lower()
+                                              for word in sensitive)
+                          else scrub(item)) for key, item in value.items()}
+        if isinstance(value, list):
+            return [scrub(item) for item in value]
+        return value
+
     included = []
     if out is None:
         out = Path(tempfile.gettempdir()) / (
@@ -128,7 +139,25 @@ def diagnostics(root, out=None) -> dict:
                 continue
             if path.stat().st_size > MAX_DIAG_BYTES:
                 continue
-            data = path.read_bytes()
+            raw = path.read_bytes()
+            if len(raw) > MAX_DIAG_BYTES:
+                continue
+            if relative.endswith((".json", ".jsonl")):
+                try:
+                    if relative.endswith(".jsonl"):
+                        rows = [scrub(json.loads(line)) for line in
+                                raw.decode("utf-8", "replace").splitlines()
+                                if line.strip()]
+                        data = ("\n".join(json.dumps(row, sort_keys=True)
+                                           for row in rows) + "\n").encode()
+                    else:
+                        data = json.dumps(scrub(json.loads(
+                            raw.decode("utf-8", "replace"))),
+                            sort_keys=True, indent=1).encode()
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    data = b"[unreadable redaction skipped]\n"
+            else:
+                data = raw
             if total + len(data) > MAX_DIAG_BYTES:
                 continue
             total += len(data)

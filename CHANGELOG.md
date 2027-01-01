@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0 — 2027-01-01
+
+- **General and security code review across the enterprise platform.**
+  - **Implicit state machines formalised.** Added `FLEET_JOB`, `QUARANTINE_ITEM`, `POLICY_BUNDLE` and `WORM_CHAIN` to `plasma/lifecycle.py` and `state machines` (now 28 machines), with state-audit visibility.
+  - **Fleet job atomic claim.** `run_next` now claims due work under a lock, preventing two workers from executing the same job; retry/cancel transitions remain bounded.
+  - **Policy rollback now restores config.** Rolling back a policy that had applied config restores the config snapshot taken at apply time instead of only the active bundle.
+  - **Device policy fails closed.** USB apply without Windows or an injected runner now returns an error rather than recording a simulated success.
+  - **Bounded live-response reads.** Evidence collection and verification hash only the requested prefix instead of loading the whole file into memory.
+  - **Compliance legal hold fixed.** WORM exports record the case, retention skips held cases (using UTC timestamps), and authorized retention rebuilds the chain safely.
+  - **Diagnostics redaction.** Diagnostics bundles recursively redact token/secret/password/api-key fields before zipping and never include raw events.
+  - **Console hardening.** Security headers added (nosniff, DENY framing, no-referrer, CSP); default bind remains loopback.
+  - **Kubernetes hardening.** Admission serve defaults to loopback (pass `--host 0.0.0.0` deliberately); provenance verification returns a clear error when the attestation path is missing; registry token lookup cleaned up.
+  - **Input edge cases fixed.** URL IOCs no longer misclassified as domains; string `fixed_by` values in patch exposure are not iterated character-by-character; non-numeric indicator confidence falls back safely; GCP method extraction avoids operator-precedence ambiguity.
+  - **Tests.** Added review regression tests for state machines, atomic claims, fail-closed device policy, WORM legal holds, diagnostics redaction, console headers, policy config rollback, IOC parsing and patch lists.
 ## 1.40.0 — 2027-01-01
 
 - **Enterprise control plane and platform.** New `plasma enterprise` command group (318 served commands) with 17 subcommands:

@@ -277,11 +277,27 @@ def rollback(root, reason: str = "") -> dict:
         return {"ok": False, "error": "no policy backup"}
     latest = backups[-1]
     target = latest.read_bytes()
-    active = _active_path(root)
+    # Restore the config snapshot taken when the current policy was applied,
+    # if that apply had written config.json.
+    current = _active_path(root)
+    config_restored = None
+    if current.exists():
+        try:
+            old_record = json.loads(current.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            old_record = {}
+        config_backup = old_record.get("config_backup")
+        if config_backup and Path(config_backup).exists():
+            config_path = agentstate.base(root) / "config.json"
+            config_path.write_bytes(Path(config_backup).read_bytes())
+            config_restored = str(config_backup)
+    active = current
     active.write_bytes(target)
     entry = _journal(root, {"action": "rollback", "restored": latest.name,
+                            "config_restored": config_restored,
                             "reason": reason[:300]})
-    return {"ok": True, "restored": latest.name, "journal": entry}
+    return {"ok": True, "restored": latest.name,
+            "config_restored": config_restored, "journal": entry}
 
 
 def status(root) -> dict:

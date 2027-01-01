@@ -220,37 +220,47 @@ def _default_executor(job: dict, target: str | None, timeout: int) -> dict:
             "target": target}
 
 
-def run_next(root, executor=None, tags: list[str] | None = None,
-             now_ts: float | None = None) -> dict:
-    if not _within_window(None):
-        pass
-    now = now_ts if now_ts is not None else time.time()
-    jobs = _all(root)
-    wanted = {str(tag) for tag in (tags or [])}
-    candidates = []
-    for job in jobs:
-        if job.get("status") not in ("queued", "retry"):
-            continue
-        if wanted and not wanted.intersection(job.get("tags") or []):
-            continue
-        if (_parse(job.get("next_run_at")) or 0) > now:
-            continue
-        if not _within_window(job.get("maintenance_window"), now):
-            continue
-        candidates.append(job)
-    if not candidates:
-        return {"ok": True, "ran": False, "reason": "no due jobs"}
-    job = candidates[0]
-    if job.get("cancel_requested"):
-        job["status"] = "cancelled"
+def _claim_due(root, wanted: set[str], now: float) -> dict | None:
+    """Atomically pick and mark one due job running."""
+    directory = jobs_dir(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    with agentstate.lock(directory / ".claim.lock", timeout=10, stale=60):
+        candidates = []
+        for job in _all(root):
+            if job.get("status") not in ("queued", "retry"):
+                continue
+            if wanted and not wanted.intersection(job.get("tags") or []):
+                continue
+            if (_parse(job.get("next_run_at")) or 0) > now:
+                continue
+            if not _within_window(job.get("maintenance_window"), now):
+                continue
+            candidates.append(job)
+        if not candidates:
+            return None
+        job = candidates[0]
+        if job.get("cancel_requested"):
+            job["status"] = "cancelled"
+            job["updated_at"] = _now(now)
+            _save(root, job)
+            return {"_cancelled": True, **job}
+        job["status"] = "running"
+        job["attempts"] = int(job.get("attempts") or 0) + 1
         job["updated_at"] = _now(now)
         _save(root, job)
+        return job
+
+
+def run_next(root, executor=None, tags: list[str] | None = None,
+             now_ts: float | None = None) -> dict:
+    now = now_ts if now_ts is not None else time.time()
+    wanted = {str(tag) for tag in (tags or [])}
+    job = _claim_due(root, wanted, now)
+    if job is None:
+        return {"ok": True, "ran": False, "reason": "no due jobs"}
+    if job.get("_cancelled"):
         return {"ok": True, "ran": False, "job_id": job["id"],
                 "status": "cancelled"}
-    job["status"] = "running"
-    job["attempts"] = int(job.get("attempts") or 0) + 1
-    job["updated_at"] = _now(now)
-    _save(root, job)
     targets = job.get("targets") or [None]
     results = []
     runner = executor or _default_executor

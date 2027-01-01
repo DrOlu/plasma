@@ -799,3 +799,135 @@ def test_compliance_retention_purge_rebuilds_chain(tmp_path):
     assert compliance_ext.worm_verify(root)["ok"] is True
     assert compliance_ext.retention_purge(
         root, days=0, apply=True)["candidates"] == 0
+
+
+# -- review hardening regressions ---------------------------------------
+
+def test_review_new_implicit_state_machines_registered():
+    from plasma import lifecycle, stateaudit
+    names = {machine["name"] for machine in lifecycle.machine_catalog()}
+    assert {"fleet_job", "quarantine_item", "policy_bundle",
+            "worm_chain"} <= names
+    assert lifecycle.FLEET_JOB.allows("queued", "running")
+    assert lifecycle.FLEET_JOB.allows("retry", "running")
+    assert not lifecycle.FLEET_JOB.allows("succeeded", "running")
+    assert lifecycle.QUARANTINE_ITEM.allows("quarantined", "restored")
+    assert lifecycle.POLICY_BUNDLE.allows("untracked", "applied")
+    assert lifecycle.WORM_CHAIN.allows("sealed", "rewritten")
+    assert any(m["name"] == "fleet_job" for m in stateaudit.machines())
+
+
+def test_review_plain_ioc_urls_and_string_fix_lists():
+    items = threatintel.parse_plain("https://bad.example/payload\n"
+                                    "evil.example\n")
+    assert items[0]["type"] == "url"
+    assert items[1]["type"] == "domain"
+    exposure = bench.patch_exposure(
+        [], [{"cve": "CVE-2026-1", "severity": "high",
+              "fixed_by": "KB5001"}])
+    assert exposure["exposed_count"] == 1
+    ok = bench.patch_exposure(
+        [{"id": "KB5001"}], [{"cve": "CVE-2026-1", "severity": "high",
+                              "fixed_by": "KB5001"}])
+    assert ok["exposed_count"] == 0
+
+
+def test_review_device_policy_fails_closed_without_runner(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    result = liveresponse.device_policy(root, "set", allow_usb=False,
+                                        apply=True)
+    if __import__("os").name == "nt":
+        assert "ok" in result
+    else:
+        assert result["ok"] is False
+        assert liveresponse.device_policy(root, "status")["policy"][
+            "usb_storage_allowed"] is True
+
+
+def test_review_legal_hold_uses_case_on_worm_rows(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    compliance_ext.set_legal_hold(root, "IR-9", True, "hold")
+    held = compliance_ext.worm_export(root, case="IR-9")
+    other = compliance_ext.worm_export(root, case="OTHER")
+    purged = compliance_ext.retention_purge(root, days=0, apply=True)
+    # held case file is kept; non-held case is removed
+    assert purged["ok"] and purged["purged_files"] == 1
+    assert Path(held["file"]).exists()
+    assert not Path(other["file"]).exists()
+
+
+def test_review_diagnostics_redacts_secret_fields(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "config.json").write_text(json.dumps({
+        "api_key": "super-secret", "nested": {"password": "hunter2",
+                                               "public": "ok"}}))
+    out = tmp_path / "diag.zip"
+    result = support.diagnostics(root, out=out)
+    assert result["ok"]
+    with zipfile.ZipFile(out) as archive:
+        body = json.loads(archive.read("state/config.json"))
+        assert body["api_key"] == "[REDACTED]"
+        assert body["nested"]["password"] == "[REDACTED]"
+        assert body["nested"]["public"] == "ok"
+
+
+def test_review_console_security_headers(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    server = console.make_server(root, "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{server.server_address[1]}/",
+                timeout=5) as response:
+            assert response.headers.get("X-Frame-Options") == "DENY"
+            assert "Content-Security-Policy" in response.headers
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_review_fleetjob_claim_is_atomic(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    job = fleetjobs.submit(root, command=["health"], targets=["WS1"])
+    assert job["ok"]
+    results = []
+
+    def worker():
+        results.append(fleetjobs.run_next(
+            root, executor=lambda j, t, x: time.sleep(0.05) or {"ok": True}))
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    ran = [item for item in results if item.get("ran")]
+    assert len(ran) == 1
+    assert fleetjobs.status(root, job["job"]["id"])["job"]["status"] == "succeeded"
+
+
+def test_policy_rollback_restores_config_snapshot(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    priv, pub = _keys(tmp_path)
+    (root / "policies").mkdir(parents=True)
+    (root / "policies" / "trusted.pub").write_text(Path(pub).read_text())
+    for value, name in ((100, "a"), (200, "b")):
+        bundle = {"schema": policycode.SCHEMA, "ring": "broad",
+                  "config": {"retention": {"max_mb": value}}}
+        signed = policycode.sign_bundle(bundle, priv)
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(signed["bundle"]))
+        assert policycode.apply(root, path, apply_config=True)["ok"]
+    assert json.loads((root / "config.json").read_text())[
+        "retention"]["max_mb"] == 200
+    rolled = policycode.rollback(root, "back")
+    assert rolled["ok"] and rolled["config_restored"]
+    assert json.loads((root / "config.json").read_text())[
+        "retention"]["max_mb"] == 100

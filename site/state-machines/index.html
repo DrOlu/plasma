@@ -2180,6 +2180,26 @@ persisted update machine stays in <code>plasma/statemachine.py</code>):</p>
 <td><code>unhardened → hardened</code> / <code>restoring</code>; <code>failed</code></td>
 <td><code>selfprotect_state</code>; <code>state audit</code> checks <code>selfprotect-state.json</code></td>
 </tr>
+<tr>
+<td><strong>Fleet job</strong> (2.0.0)</td>
+<td><code>queued → running → retry → succeeded / partial / failed / cancelled</code>; retry from terminal</td>
+<td><code>FLEET_JOB</code>; atomic claim lock and bounded per-target results</td>
+</tr>
+<tr>
+<td><strong>Quarantine item</strong> (2.0.0)</td>
+<td><code>quarantined → restored</code></td>
+<td><code>QUARANTINE_ITEM</code>; hash-verified restore</td>
+</tr>
+<tr>
+<td><strong>Policy bundle</strong> (2.0.0)</td>
+<td><code>untracked → applied → drifted → rolled_back</code></td>
+<td><code>POLICY_BUNDLE</code>; signed apply, drift and config-snapshot rollback</td>
+</tr>
+<tr>
+<td><strong>WORM evidence chain</strong> (2.0.0)</td>
+<td><code>empty → sealed → tampered / rewritten</code></td>
+<td><code>WORM_CHAIN</code>; legal-hold-aware retention rebuild</td>
+</tr>
 </tbody>
 </table>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">state</span> <span class="n">machines</span>                 <span class="c"># full catalog as JSON (name/states/transitions)</span>
