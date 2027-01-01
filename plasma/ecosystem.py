@@ -337,8 +337,9 @@ def publish(root, item_path, private_key=None) -> dict:
         for rel in files:
             safe = _clean_rel(rel)
             src = (source_dir / str(safe)).resolve()
-            if not str(src).startswith(str(source_dir) + "/"):
-                return {"ok": False, "error": f"file escapes package dir: {rel}"}
+            if src != source_dir and source_dir not in src.parents:
+                return {"ok": False,
+                        "error": f"file escapes package dir: {rel}"}
             if not src.is_file():
                 return {"ok": False, "error": f"file not found: {rel}"}
             dest = dest_dir / "files" / str(safe)
