@@ -21,7 +21,8 @@ PS_ARGS = ["ps", "-eo", "pid=,ppid=,user=,comm=,args="]
 MAX_ROWS = 500
 MAX_STATE = 5000
 SUSPICIOUS = (
-    "/tmp/", "/dev/shm/", "curl | sh", "curl|sh", "wget | sh", "wget|sh",
+    "/tmp/", "/dev/shm/",  # nosec B108 - command-line pattern, not a path write
+    "curl | sh", "curl|sh", "wget | sh", "wget|sh",
     "base64 -d", "base64 --decode", "nc -e", "ncat -e", "socat exec:",
     "python -c", "perl -e", "bash -i", "sh -i", "chmod 777 /tmp",
     "| sh", "| bash",
