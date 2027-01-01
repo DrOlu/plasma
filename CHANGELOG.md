@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.4.0 — 2027-01-01
+
+- **Expanded frozen probe menu (18 read-only probes).** Added eight artifact-backed probes to the frozen neuralOS instance without changing the weights (`needle3.cact` stays byte-identical):
+  - `plasma_assessment` — host risk score/grade, configuration and hardening findings, attack-path counts, remediation plan, focus filter (`assess/report.json`).
+  - `plasma_exposure` — prioritised CVEs/SBOM exposure with KEV/EPSS, affected software and fixed versions (`sbom/report.json`, fallback `assess/report.json`).
+  - `plasma_itdr` — identity risks, privileged paths, MFA gaps, stale privileged accounts, service-account findings and response plans (`itdr/report.json`).
+  - `plasma_queue` — fleet jobs and HA SQLite queue status, retries, leases and recent jobs (`jobs/*.json`, `state/ha-status.json`, read-only SQLite fallback).
+  - `plasma_playbooks` — SOAR playbook runs awaiting approval, failures, recent runs and built-ins (`playflow/runs.json`).
+  - `plasma_supply` — signed attestation subjects, provenance builder, integrity and CycloneDX SBOM components (`supply/*.json`).
+  - `plasma_tenants` — MSP tenant plans, active/suspended status, quotas, token count and bounded byte/event usage (`tenants/registry.json`).
+  - `plasma_enterprise` — bounded readiness summary across 16 configured modules.
+- **Read-only artifact contract.** New probes read only saved local state under `--root` / `PLASMA_ROOT` (platform default `C:\ProgramData\Plasma` or `/var/lib/plasma`); missing state returns `configured:false` with a hint, never a guess. Sealed artifacts are verified with canonical JSON and report `integrity_valid`; tokens/hashes are never returned. Python and PowerShell bridges stay at parity (stdlib-only).
+- **Narrow model schemas + triggers.** The menu exposes only grounded arguments (assessment `focus`, queue `status`), with exact triggers for the new phrasings; 35/35 golden selection prompts pass on the shipped needle3 engine and weights, including argument checks. Direct probe CLI retains validated severity/KEV/finding_type/user/status/module/limit filters.
+- **CLI and HA mirror.** `plasma probe` and `plasma ask` accept `--root`, forwarded through the hidden frozen `_bridge` entry point; PowerShell bridge accepts `-Root`. HA queue mutations mirror a compact read model to `state/ha-status.json` so both bridges report queue state portably without SQLite.
+- **Tests.** 13 new probe/parity tests in `tests/test_probe_expansion.py` plus 16 new selection-matrix entries. Default suite: 1437 collected, 1400 passed, 37 skipped (engine-dependent selection skipped without weights; all 35 pass with the shipped engine). Ruff clean; bandit 0 medium/high; 333 served commands.
+
 ## 2.3.0 — 2027-01-01
 
 - **ITDR (`plasma enterprise itdr`).** Offline identity exports (`plasma.itdr/1`) build a bounded graph (≤500 nodes/2,000 edges) of users, groups, roles and service accounts; finds privileged paths (depth ≤4) and flags missing MFA, stale privileged logons, old privileged passwords, disabled privileged members, privileged/old-secret service accounts and Kerberoastable services. Produces human-gated response plans and sealed/signed reports.

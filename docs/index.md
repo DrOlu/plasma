@@ -1,19 +1,19 @@
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v2.3.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v2.4.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.3.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.4.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1408 tests</span>
+<span class="raft-badge">1437 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -77,9 +77,9 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 49 pages)](Plasma_Product_Guide.pdf) — architecture,
+- [Plasma Product Guide (PDF, 50 pages)](Plasma_Product_Guide.pdf) — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 38 pages)](Plasma_Operations_Guide.pdf) —
+- [Plasma Operations Guide (PDF, 39 pages)](Plasma_Operations_Guide.pdf) —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.
 
@@ -108,7 +108,7 @@ SENSORS            Sysmon · WHIDS gene rules · Security-log identity ·
 EXTENSIONS         plugin sensors · detectors · responders (signed process ABI)
         │
         ▼  one strict event contract (events.jsonl, on the box)
-ON-DEVICE BRAIN    frozen neuralOS instance — 10 probes, refuse-if-unknown
+ON-DEVICE BRAIN    frozen neuralOS instance — 18 probes, refuse-if-unknown
         │
         ▼  optional: local model + refusal gate + 20-probe menu
 ORCHESTRATOR       neuralOSd — plan/apply/undo over the same typed tools
@@ -178,6 +178,13 @@ Inbound adapters bring other systems in: `plasma ingest jsonl|evtx|webhook`.
 Outbound adapters push bounded batches: `plasma export webhook|syslog`.
 See [Plugins](plugin-api.md) for the manifest, protocol, lifecycle, security
 model and schemas.
+
+## What's new in 2.4.0
+
+- **18-probe frozen menu.** Eight read-only artifact probes now answer questions over saved assessment, SBOM/exposure, ITDR, fleet/HA queue, SOAR playbook, supply-chain, tenant and enterprise state — with the same frozen 121M weights and no new data lake.
+- **Integrity and parity.** Sealed reports/attestations are verified with canonical JSON and report `integrity_valid`; missing state is `configured:false` with a hint; Python and PowerShell bridges return parity digests and never write to the state tree. HA queue mutations mirror a compact `state/ha-status.json` read model.
+- **Selection quality.** Narrow model schemas plus exact triggers lift the golden selection matrix to 35/35 on the shipped needle3 engine, including grounded arguments; direct probe CLI accepts full validated filters via `--root`.
+- **Tests.** 1437 collected, 1400 passed, 37 skipped by default (all 35 engine selection tests pass with weights); ruff clean; bandit 0 medium/high. 333 served commands.
 
 ## What's new in 2.3.0
 

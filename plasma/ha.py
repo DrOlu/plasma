@@ -17,11 +17,16 @@ from . import agentstate
 
 SCHEMA = 1
 DB_FILE = "state/ha.db"
+SNAPSHOT_FILE = "state/ha-status.json"
 BASE_BACKOFF = 30
 
 
 def _now(now=None) -> float:
     return float(now if now is not None else time.time())
+
+
+def _iso_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def db_path(root) -> Path:
@@ -63,6 +68,7 @@ def init(root) -> dict:
         );
         CREATE INDEX IF NOT EXISTS idx_jobs_due ON jobs(status, next_run_at);
         """)
+    _write_snapshot(root)
     return {"ok": True, "path": str(db_path(root)), "schema": SCHEMA,
             "backend": "sqlite-wal"}
 
@@ -80,6 +86,7 @@ def enqueue(root, payload, job_id=None, max_attempts=3,
                 (idempotency_key,)).fetchone()
             if row:
                 conn.commit()
+                _write_snapshot(root)
                 return {"ok": True, "deduplicated": True,
                         "job": _job_row(row)}
         conn.execute(
@@ -90,6 +97,7 @@ def enqueue(root, payload, job_id=None, max_attempts=3,
              stamp, stamp, idempotency_key))
         row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         conn.commit()
+    _write_snapshot(root)
     return {"ok": True, "job": _job_row(row)}
 
 
@@ -133,6 +141,7 @@ def claim(root, worker: str, lease_seconds: int = 60,
         claimed = conn.execute("SELECT * FROM jobs WHERE id=?",
                                (row["id"],)).fetchone()
         conn.commit()
+    _write_snapshot(root)
     return {"ok": True, "claimed": True, "job": _job_row(claimed)}
 
 
@@ -152,6 +161,7 @@ def heartbeat(root, job_id: str, worker: str, seconds: int = 60,
             "UPDATE jobs SET lease_expires_at=?, updated_at=? WHERE id=?",
             (stamp + max(5, int(seconds)), stamp, job_id))
         conn.commit()
+    _write_snapshot(root)
     return {"ok": True, "job_id": job_id,
             "lease_expires_at": stamp + max(5, int(seconds))}
 
@@ -190,6 +200,7 @@ def complete(root, job_id: str, worker: str, ok: bool,
                 "WHERE id=?", (payload, stamp, job_id))
             status = "failed"
         conn.commit()
+    _write_snapshot(root)
     return {"ok": True, "job_id": job_id, "status": status}
 
 
@@ -201,18 +212,55 @@ def cancel(root, job_id: str, now=None) -> dict:
             "WHERE id=? AND status IN ('queued','retry','running')",
             (stamp, job_id))
         conn.commit()
+    if cur.rowcount > 0:
+        _write_snapshot(root)
     return {"ok": cur.rowcount > 0, "job_id": job_id,
             "cancelled": cur.rowcount > 0}
 
 
 def stats(root) -> dict:
+    doc = _write_snapshot(root)
+    return {"ok": True, "total": doc["total"],
+            "by_status": doc["by_status"], "backend": "sqlite-wal"}
+
+
+def _snapshot_doc(root) -> dict:
     with _connect(root) as conn:
         rows = conn.execute(
             "SELECT status, COUNT(*) AS count FROM jobs GROUP BY status"
         ).fetchall()
+        jobs = conn.execute(
+            "SELECT id,status,attempts,max_attempts,lease_owner,"
+            "lease_expires_at,next_run_at,updated_at FROM jobs "
+            "ORDER BY updated_at DESC, id DESC LIMIT 50"
+        ).fetchall()
+        leases = conn.execute(
+            "SELECT name,owner,expires_at,updated_at FROM leases "
+            "ORDER BY updated_at DESC, name ASC LIMIT 20"
+        ).fetchall()
+        lease_count = conn.execute(
+            "SELECT COUNT(*) AS count FROM leases").fetchone()["count"]
     by_status = {row["status"]: int(row["count"]) for row in rows}
-    return {"ok": True, "total": sum(by_status.values()),
-            "by_status": by_status, "backend": "sqlite-wal"}
+    return {
+        "schema": "plasma.ha.status/1", "updated_at": _iso_now(),
+        "total": sum(by_status.values()), "by_status": by_status,
+        "jobs": [dict(row) for row in jobs],
+        "lease_count": int(lease_count), "leases": [dict(row) for row in leases],
+    }
+
+
+def _write_snapshot(root) -> dict:
+    doc = _snapshot_doc(root)
+    path = agentstate.base(root) / SNAPSHOT_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    agentstate.write_json(path, doc)
+    return doc
+
+
+def status_snapshot(root) -> dict | None:
+    path = agentstate.base(root) / SNAPSHOT_FILE
+    doc = agentstate.read_json(path, None)
+    return doc if isinstance(doc, dict) else None
 
 
 def status(root, job_id: str) -> dict:
@@ -241,6 +289,7 @@ def acquire_lease(root, name: str, owner: str, ttl: int = 60,
             "updated_at=excluded.updated_at",
             (name, owner, stamp + max(5, int(ttl)), stamp))
         conn.commit()
+    _write_snapshot(root)
     return {"ok": True, "acquired": True, "name": name, "owner": owner,
             "expires_at": stamp + max(5, int(ttl))}
 

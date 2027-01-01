@@ -325,3 +325,23 @@ The 2.3.0 enterprise additions extend the same lake-less model:
 - `plasma enterprise tenant` adds MSP tenant scopes, hashed tokens and byte/event quotas alongside the existing host tenant registry.
 
 See [ITDR, SBOM & scale](reach10.md) for schemas, commands and the honest list of capabilities that still require external certification or hardware.
+
+## Querying enterprise state through the frozen probe menu (2.4.0)
+
+The 2.4.0 probe menu adds eight read-only artifact probes so `plasma ask` and
+`plasma probe` can answer questions over saved enterprise state without a
+central log lake:
+
+```powershell
+plasma ask --prompt "what vulnerabilities should we patch first?" --root C:\ProgramData\Plasma
+plasma ask --prompt "any identity risks" --root C:\ProgramData\Plasma
+plasma probe --tool plasma_enterprise --root C:\ProgramData\Plasma
+```
+
+`plasma_assessment`, `plasma_exposure`, `plasma_itdr`, `plasma_queue`,
+`plasma_playbooks`, `plasma_supply`, `plasma_tenants` and
+`plasma_enterprise` read `assess/report.json`, `sbom/report.json`,
+`itdr/report.json`, `jobs/*.json` + `state/ha-status.json`,
+`playflow/runs.json`, `supply/*.json`, `tenants/registry.json` and bounded
+module status. Sealed artifacts are verified and report `integrity_valid`;
+missing state is an honest `configured: false`. See [Frozen probe menu](probes.md).

@@ -728,6 +728,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../probes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frozen probe menu
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../control-plane/" class="md-nav__link">
         
   
@@ -1334,6 +1362,17 @@
     <span class="md-ellipsis">
       
         2.3.0: ITDR, exposure, HA, SOAR and ecosystem
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#querying-enterprise-state-through-the-frozen-probe-menu-240" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Querying enterprise state through the frozen probe menu (2.4.0)
       
     </span>
   </a>
@@ -2496,6 +2535,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#querying-enterprise-state-through-the-frozen-probe-menu-240" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Querying enterprise state through the frozen probe menu (2.4.0)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2792,6 +2842,21 @@ fixtures and reports ATT&amp;CK coverage.</p>
 <li><code>plasma enterprise tenant</code> adds MSP tenant scopes, hashed tokens and byte/event quotas alongside the existing host tenant registry.</li>
 </ul>
 <p>See <a href="../reach10/">ITDR, SBOM &amp; scale</a> for schemas, commands and the honest list of capabilities that still require external certification or hardware.</p>
+<h2 id="querying-enterprise-state-through-the-frozen-probe-menu-240">Querying enterprise state through the frozen probe menu (2.4.0)<a class="headerlink" href="#querying-enterprise-state-through-the-frozen-probe-menu-240" title="Permanent link">&para;</a></h2>
+<p>The 2.4.0 probe menu adds eight read-only artifact probes so <code>plasma ask</code> and
+<code>plasma probe</code> can answer questions over saved enterprise state without a
+central log lake:</p>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">ask</span> <span class="p">-</span><span class="n">-prompt</span> <span class="s2">"what vulnerabilities should we patch first?"</span> <span class="p">-</span><span class="n">-root</span> <span class="n">C</span><span class="p">:\</span><span class="n">ProgramData</span><span class="p">\</span><span class="n">Plasma</span>
+<span class="n">plasma</span> <span class="n">ask</span> <span class="p">-</span><span class="n">-prompt</span> <span class="s2">"any identity risks"</span> <span class="p">-</span><span class="n">-root</span> <span class="n">C</span><span class="p">:\</span><span class="n">ProgramData</span><span class="p">\</span><span class="n">Plasma</span>
+<span class="n">plasma</span> <span class="n">probe</span> <span class="p">-</span><span class="n">-tool</span> <span class="n">plasma_enterprise</span> <span class="p">-</span><span class="n">-root</span> <span class="n">C</span><span class="p">:\</span><span class="n">ProgramData</span><span class="p">\</span><span class="n">Plasma</span>
+</code></pre></div>
+<p><code>plasma_assessment</code>, <code>plasma_exposure</code>, <code>plasma_itdr</code>, <code>plasma_queue</code>,
+<code>plasma_playbooks</code>, <code>plasma_supply</code>, <code>plasma_tenants</code> and
+<code>plasma_enterprise</code> read <code>assess/report.json</code>, <code>sbom/report.json</code>,
+<code>itdr/report.json</code>, <code>jobs/*.json</code> + <code>state/ha-status.json</code>,
+<code>playflow/runs.json</code>, <code>supply/*.json</code>, <code>tenants/registry.json</code> and bounded
+module status. Sealed artifacts are verified and report <code>integrity_valid</code>;
+missing state is an honest <code>configured: false</code>. See <a href="../probes/">Frozen probe menu</a>.</p>
 
 
 

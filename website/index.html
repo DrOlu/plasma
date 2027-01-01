@@ -358,7 +358,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="announce">
-  <b>v2.3.0 is out</b> &nbsp;·&nbsp; Plasma 2.2.0: lake-less host security assessment — bounded inventory, config findings, vulnerability exposure, attack-path graph, safe TCP/TLS checks and signed risk reports &nbsp;·&nbsp;
+  <b>v2.4.0 is out</b> &nbsp;·&nbsp; Plasma 2.4.0: expanded 18-probe frozen neuralOS menu — assessment, exposure, ITDR, queue, playbooks, supply chain, tenants and enterprise readiness, read-only and seal-verified &nbsp;·&nbsp;
   <a href="https://drolu.github.io/plasma/changelog/">read the changelog</a>
 </div>
 
@@ -366,7 +366,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
   <div class="wrap header-inner">
     <a class="brand" href="#top" aria-label="Plasma home">
       <span class="brand-mark" aria-hidden="true">P</span>
-      <span>Plasma</span><em>v2.3.0</em>
+      <span>Plasma</span><em>v2.4.0</em>
     </a>
     <nav class="nav-links" id="navLinks" aria-label="Sections">
       <a href="#architecture">Architecture</a>
@@ -428,7 +428,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="reveal">
-      <span class="pill"><i></i> Windows EDR · on-device · v2.3.0</span>
+      <span class="pill"><i></i> Windows EDR · on-device · v2.4.0</span>
       <h1>No log lake.<br>No cloud.<br><span class="hl">No blind trust.</span></h1>
       <p class="sub">
         <strong>Detects always. Contains only when armed. Blocks only through Microsoft's own
@@ -555,7 +555,7 @@ footer{background:var(--ink);color:var(--cream);padding:56px 0 30px;border-top:2
       <div class="stage">
         <div class="n">03 · On-device brain</div>
         <h4>Answer</h4>
-        <p>A frozen neuralOS instance with 10 probes. The model selects a probe; it never decides guilt and never runs commands.</p>
+        <p>A frozen neuralOS instance with 18 read-only probes. The model selects a probe; it never decides guilt and never runs commands.</p>
         <div class="chips"><span>121M params</span><span>2-bit</span><span>refuse-if-unknown</span></div>
       </div>
       <div class="arrow" aria-hidden="true">›</div>
@@ -652,7 +652,7 @@ plasma control audit verify</pre>
 <section class="block alt" id="enterprise">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Enterprise platform · v2.3.0</span>
+      <span class="kicker">Enterprise platform · v2.4.0</span>
       <h2>Governed at fleet scale. Still no log lake.</h2>
       <p class="lede">RBAC and a web console, signed policy-as-code, SIEM/SOAR/ITSM/chat connectors, durable fleet jobs, quarantine and evidence custody, threat intel, cloud/identity normalisation, compliance WORM, state encryption and Kubernetes admission + image provenance.</p>
     </div>
@@ -671,7 +671,7 @@ plasma control audit verify</pre>
 <section class="block" id="reach10">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Scale &amp; exposure · v2.3.0</span>
+      <span class="kicker">Scale &amp; exposure · v2.4.0</span>
       <h2>Answer the hard enterprise questions. Still no log lake.</h2>
       <p class="lede">Identity attack paths, prioritised SBOM exposure, a durable SQLite job queue, conditional SOAR playbooks, signed supply-chain attestations, deployment templates and MSP tenant isolation — all offline-first, bounded and hash-sealed.</p>
     </div>
@@ -686,11 +686,28 @@ plasma control audit verify</pre>
   </div>
 </section>
 
+<!-- 2.4.0 PROBE MENU -->
+<section class="block alt" id="probes">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Frozen probe menu · v2.4.0</span>
+      <h2>The same 121M brain, now eighteen read-only questions.</h2>
+      <p class="lede">Eight new artifact probes read saved local state — never a central lake — for assessment, exposure, ITDR, queue, playbooks, supply chain, tenants and enterprise readiness. Sealed reports are verified; missing state is reported honestly; the model never gets write actions.</p>
+    </div>
+    <div class="grid c4 reveal">
+      <div class="card"><h3>Assessment &amp; exposure</h3><p>Risk grade, configuration and hardening findings, remediation, and prioritised CVEs with KEV/EPSS.</p><div class="mini">plasma_assessment · plasma_exposure</div></div>
+      <div class="card"><h3>Identity &amp; queues</h3><p>Privileged identity paths, MFA gaps, service accounts; fleet jobs, HA retries and worker leases.</p><div class="mini">plasma_itdr · plasma_queue</div></div>
+      <div class="card"><h3>SOAR &amp; supply chain</h3><p>Pending playbook approvals and failures; signed in-toto-style attestations and CycloneDX SBOM components.</p><div class="mini">plasma_playbooks · plasma_supply</div></div>
+      <div class="card"><h3>Tenants &amp; readiness</h3><p>MSP tenant plans/status/quotas and usage; bounded readiness across sixteen enterprise modules.</p><div class="mini">plasma_tenants · plasma_enterprise</div></div>
+    </div>
+  </div>
+</section>
+
 <!-- ZERO-DAY LADDER -->
 <section class="block" id="zero-day">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Zero-day evidence · v2.3.0</span>
+      <span class="kicker">Zero-day evidence · v2.4.0</span>
       <h2>Curious locally. Corroborated before conviction.</h2>
       <p class="lede">A bounded causal sketch learns what is normal on this host. Novelty, risky write→exec and credential motifs, memory proof, honey bait, cross-host fingerprints, edge URL shapes and agent taint are combined into one explainable ladder — with no log lake.</p>
     </div>
@@ -733,7 +750,7 @@ plasma control audit verify</pre>
 <section class="block" id="agent-loops">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Agentic loops · v2.3.0</span>
+      <span class="kicker">Agentic loops · v2.4.0</span>
       <h2>Built to be run by an agent, in a loop.</h2>
       <p class="lede">Discover, pull, triage, act, ack. Plasma now ships the loop mechanics — a durable inbox, detached jobs, scoped tokens with budgets, idempotent applies and a machine-readable manifest — so an autonomous agent never has to guess or repeat itself.</p>
     </div>
@@ -778,7 +795,7 @@ plasma control audit verify</pre>
 <section class="block alt" id="swarm-defense">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Swarm defence · v2.3.0</span>
+      <span class="kicker">Swarm defence · v2.4.0</span>
       <h2>Built for attackers that never sleep.</h2>
       <p class="lede">ARTEX, Strix and armies of bots automate recon, spraying and exploitation at machine speed. Plasma detects the shape, not the tool — churn, fan-out, scanning, army signatures, subnet waves, slow spray, bursts — on the host, across the estate and at the edge, then contains it reversibly. Still lake-less.</p>
     </div>
@@ -1891,7 +1908,7 @@ POST /v1/exec        run one CLI argv</pre>
       </details>
       <details>
         <summary>Can the model hallucinate a verdict?</summary>
-        <p>It can only select from ten frozen probes. If no probe fits, it refuses with a structured error. The probes are deterministic code; the model is a router, not a judge.</p>
+        <p>It can only select from 18 frozen read-only probes. If no probe fits, it refuses with a structured error. The probes are deterministic code; the model is a router, not a judge.</p>
       </details>
       <details>
         <summary>Why is WHIDS detect-only?</summary>
@@ -1946,7 +1963,7 @@ POST /v1/exec        run one CLI argv</pre>
       <p>Install the signed release, point the harness at the MCP server, and let the policy engine decide what the model is allowed to do.</p>
     </div>
     <div class="cta-actions">
-      <a class="btn dark" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.3.0</a>
+      <a class="btn dark" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.4.0</a>
       <a class="btn pink" href="https://drolu.github.io/plasma/getting-started/">Read the docs</a>
     </div>
   </div>

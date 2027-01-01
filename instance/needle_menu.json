@@ -2,10 +2,19 @@
   {
     "name": "plasma_overview",
     "description": "Endpoint security overview: event, alert and kill counts, breakdowns by kind, severity, host and source, and top ATT&CK techniques.",
-    "parameters": {"type": "object", "properties": {}},
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    },
     "triggers": [
-      "overview", "security overview", "what happened", "summarize events",
-      "event summary", "triage", "what is happening", "hosts summary"
+      "overview",
+      "security overview",
+      "what happened",
+      "summarize events",
+      "event summary",
+      "triage",
+      "what is happening",
+      "hosts summary"
     ]
   },
   {
@@ -14,14 +23,28 @@
     "parameters": {
       "type": "object",
       "properties": {
-        "limit": {"type": "integer", "minimum": 1, "maximum": 25, "description": "How many events to return, newest first."},
-        "host": {"type": "string", "minLength": 1, "maxLength": 63, "description": "Endpoint name such as WS1, WS2 or DC1."}
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25,
+          "description": "How many events to return, newest first."
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "description": "Endpoint name such as WS1, WS2 or DC1."
+        }
       },
       "required": []
     },
     "triggers": [
-      "recent events", "latest events", "show recent", "last events",
-      "newest events", "what just happened"
+      "recent events",
+      "latest events",
+      "show recent",
+      "last events",
+      "newest events",
+      "what just happened"
     ]
   },
   {
@@ -30,14 +53,32 @@
     "parameters": {
       "type": "object",
       "properties": {
-        "severity": {"type": "string", "enum": ["info", "low", "medium", "high", "critical"]},
-        "technique": {"type": "string", "minLength": 2, "maxLength": 12}
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "technique": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12
+        }
       },
       "required": []
     },
     "triggers": [
-      "alerts", "detections", "sentinel alerts", "security alerts",
-      "what fired", "high severity alerts", "critical alerts"
+      "alerts",
+      "detections",
+      "sentinel alerts",
+      "security alerts",
+      "what fired",
+      "high severity alerts",
+      "critical alerts"
     ]
   },
   {
@@ -46,32 +87,69 @@
     "parameters": {
       "type": "object",
       "properties": {
-        "host": {"type": "string", "minLength": 1, "maxLength": 63, "description": "Endpoint name such as WS1."},
-        "process": {"type": "string", "minLength": 1, "maxLength": 260, "description": "Process image name such as powershell.exe or p.exe."},
-        "user": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Account that ran the process, such as CORP\\\\svcbackup."}
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "description": "Endpoint name such as WS1."
+        },
+        "process": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260,
+          "description": "Process image name such as powershell.exe or p.exe."
+        },
+        "user": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Account that ran the process, such as CORP\\\\svcbackup."
+        }
       },
       "required": []
     },
     "triggers": [
-      "processes", "process events", "process tree", "what processes",
-      "suspicious process", "which process", "process created",
-      "processes run by", "executed by user"
+      "processes",
+      "process events",
+      "process tree",
+      "what processes",
+      "suspicious process",
+      "which process",
+      "process created",
+      "processes run by",
+      "executed by user"
     ]
   },
   {
     "name": "plasma_network",
-    "description": "Outbound network connections with destination IP and port, filterable by destination or port.",
+    "description": "Outbound network connections with destination IP and port. Answers outbound connections, network traffic, connections and remote ports. Read-only.",
     "parameters": {
       "type": "object",
       "properties": {
-        "dest_ip": {"type": "string", "minLength": 7, "maxLength": 45, "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$", "description": "Destination IPv4 address such as 185.220.101.4."},
-        "dest_port": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "Destination TCP/UDP port."}
+        "dest_ip": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 45,
+          "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$",
+          "description": "Destination IPv4 address such as 185.220.101.4."
+        },
+        "dest_port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Destination TCP/UDP port."
+        }
       },
       "required": []
     },
     "triggers": [
-      "network connections", "outbound connections", "connections",
-      "network traffic", "what connected", "c2 traffic", "remote ports"
+      "network connections",
+      "outbound connections",
+      "connections",
+      "network traffic",
+      "what connected",
+      "c2 traffic",
+      "remote ports"
     ]
   },
   {
@@ -80,22 +158,38 @@
     "parameters": {
       "type": "object",
       "properties": {
-        "query": {"type": "string", "minLength": 1, "maxLength": 253}
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        }
       },
       "required": []
     },
     "triggers": [
-      "dns", "dns queries", "lookups", "domains", "what domains",
+      "dns",
+      "dns queries",
+      "lookups",
+      "domains",
+      "what domains",
       "dns lookups"
     ]
   },
   {
     "name": "plasma_persistence",
     "description": "Persistence indicators: registry writes, Run keys, IFEO hijacks, scheduled tasks, grouped by ATT&CK technique.",
-    "parameters": {"type": "object", "properties": {}},
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    },
     "triggers": [
-      "persistence", "autoruns", "run key", "scheduled tasks",
-      "registry persistence", "startup items", "ifeo"
+      "persistence",
+      "autoruns",
+      "run key",
+      "scheduled tasks",
+      "registry persistence",
+      "startup items",
+      "ifeo"
     ]
   },
   {
@@ -104,22 +198,39 @@
     "parameters": {
       "type": "object",
       "properties": {
-        "text": {"type": "string", "minLength": 1, "maxLength": 200}
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
       },
-      "required": ["text"]
+      "required": [
+        "text"
+      ]
     },
     "triggers": [
-      "search", "find", "look for", "grep", "anything mentioning",
+      "search",
+      "find",
+      "look for",
+      "grep",
+      "anything mentioning",
       "search events"
     ]
   },
   {
     "name": "plasma_graph_overview",
     "description": "Relationship graph overview: entity nodes (hosts, processes, users, IPs, domains, files, registry, techniques) and observed edge types.",
-    "parameters": {"type": "object", "properties": {}},
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    },
     "triggers": [
-      "graph", "relationship map", "entities", "attack graph",
-      "graph overview", "entity graph"
+      "graph",
+      "relationship map",
+      "entities",
+      "attack graph",
+      "graph overview",
+      "entity graph"
     ]
   },
   {
@@ -128,13 +239,223 @@
     "parameters": {
       "type": "object",
       "properties": {
-        "node": {"type": "string", "minLength": 1, "maxLength": 260}
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        }
       },
-      "required": ["node"]
+      "required": [
+        "node"
+      ]
     },
     "triggers": [
-      "neighbors", "neighbours", "connected to", "related to",
-      "what connects", "who talked to"
+      "neighbors",
+      "neighbours",
+      "connected to",
+      "related to",
+      "what connects",
+      "who talked to"
+    ]
+  },
+  {
+    "name": "plasma_assessment",
+    "description": "Host security assessment from the latest saved report: risk score and grade, configuration and hardening findings, attack-path counts and remediation plan. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "focus": {
+          "type": "string",
+          "enum": [
+            "all",
+            "risk",
+            "config",
+            "paths",
+            "remediation"
+          ]
+        }
+      },
+      "required": []
+    },
+    "triggers": [
+      "security assessment",
+      "security posture",
+      "host risk",
+      "risk score",
+      "misconfiguration",
+      "configuration findings",
+      "remediation plan",
+      "hardening gaps",
+      "assess this host",
+      "assessment findings",
+      "host security posture"
+    ]
+  },
+  {
+    "name": "plasma_exposure",
+    "description": "Vulnerability and SBOM exposure prioritisation from the latest saved report: CVEs, KEV/EPSS priority, affected software and fixed versions. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "vulnerabilities",
+      "vulnerable software",
+      "sbom",
+      "cve",
+      "kev",
+      "epss",
+      "exposure",
+      "patch priority",
+      "what to patch",
+      "known exploited",
+      "software risk",
+      "known exploited vulnerabilities",
+      "what vulnerabilities should we patch first"
+    ]
+  },
+  {
+    "name": "plasma_itdr",
+    "description": "Identity threat detection (ITDR) findings from the latest saved identity report: privileged identity paths, missing MFA gaps, stale privileged accounts, old service secrets and Kerberoastable service accounts. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "identity risks",
+      "identity threat",
+      "itdr",
+      "privileged paths",
+      "privileged identity paths",
+      "identity paths",
+      "identity attack path",
+      "mfa gaps",
+      "stale accounts",
+      "service account risk",
+      "kerberoastable",
+      "identity findings"
+    ]
+  },
+  {
+    "name": "plasma_queue",
+    "description": "Fleet job and high-availability queue status: queued, running, retrying or failed jobs, worker leases and recent job details. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "retry",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "partial"
+          ]
+        }
+      },
+      "required": []
+    },
+    "triggers": [
+      "job queue",
+      "fleet jobs",
+      "queued jobs",
+      "failed jobs",
+      "stuck jobs",
+      "worker leases",
+      "ha queue",
+      "queue status",
+      "pending jobs",
+      "job backlog",
+      "what jobs are queued",
+      "failed fleet jobs"
+    ]
+  },
+  {
+    "name": "plasma_playbooks",
+    "description": "SOAR playbook run status from the local journal: awaiting-approval runs, failures, recent runs and built-in playbooks. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "playbook runs",
+      "playbooks",
+      "soar runs",
+      "awaiting approval",
+      "pending approvals",
+      "failed playbooks",
+      "automation runs",
+      "which playbooks",
+      "approval queue",
+      "which playbooks need approval",
+      "failed playbook runs"
+    ]
+  },
+  {
+    "name": "plasma_supply",
+    "description": "Supply-chain attestation and SBOM status: signed release subjects, provenance builder, integrity and CycloneDX components. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "attestation",
+      "signed artifact",
+      "supply chain",
+      "provenance",
+      "release attestation",
+      "is it signed",
+      "artifact digest",
+      "cyclonedx",
+      "supply status",
+      "attested",
+      "is the release attested"
+    ]
+  },
+  {
+    "name": "plasma_tenants",
+    "description": "Multi-tenant and MSP registry summary: tenant plans, active or suspended status, quotas, token counts and usage. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "tenants",
+      "tenant quotas",
+      "msp tenants",
+      "over quota",
+      "suspended tenants",
+      "tenant usage",
+      "tenant registry",
+      "customer isolation",
+      "tenant status"
+    ]
+  },
+  {
+    "name": "plasma_enterprise",
+    "description": "Enterprise module readiness summary: which local modules are configured and their bounded status, including RBAC, policy, connectors, fleet jobs, intel, compliance, Kubernetes, crypto, ITDR, SBOM, HA, playflow, ecosystem, tenants and supply chain. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "enterprise modules",
+      "which modules",
+      "module status",
+      "configured modules",
+      "enterprise status",
+      "what is enabled",
+      "platform readiness",
+      "readiness summary",
+      "enterprise readiness"
     ]
   }
 ]

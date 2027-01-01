@@ -41,6 +41,7 @@ nav:
       - Agent-native operation: agent-native.md
       - Agentic loops: agent-loops.md
       - neuralOSd orchestrator: neuralosd.md
+      - Frozen probe menu: probes.md
       - Control plane: control-plane.md
       - State machines: state-machines.md
   - Detect:

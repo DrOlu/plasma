@@ -232,13 +232,24 @@ deterministic path: the caller chooses the probe, Plasma executes the
 reviewed payload and returns JSON. It is suitable when the orchestrator
 already knows which question to ask.
 
+The 2.4.0 menu has 18 read-only probes: ten event/graph probes over the
+local event store and eight artifact probes over saved assessment, SBOM,
+ITDR, queue, playbook, supply-chain, tenant and enterprise state. Artifact
+probes resolve `--root`, then `PLASMA_ROOT`, then the platform root
+(`C:\\ProgramData\\Plasma` on Windows, `/var/lib/plasma` elsewhere) and
+verify any integrity seal before returning a bounded digest.
+
 Use `status` to list probe names, or `ask` to let the on-device model choose.""",
     [
         ("List probes first", "plasma status"),
-        ("Run a probe with no arguments", "plasma probe --tool attest --events C:\\ProgramData\\Plasma\\data\\events.jsonl"),
-        ("Pass probe arguments as JSON", "plasma probe --tool canary --args '{\"names\":[\"plasma-canary\"]}'"),
+        ("Run an event probe", "plasma probe --tool plasma_overview --events C:\\ProgramData\\Plasma\\data\\events.jsonl"),
+        ("Run an artifact probe", "plasma probe --tool plasma_itdr --root C:\\ProgramData\\Plasma"),
+        ("Pass probe arguments as JSON", "plasma probe --tool plasma_alerts --args '{\"severity\":\"critical\"}'"),
     ],
-    notes=["`--args` must be a JSON object.",
+    notes=["`--args` must be a JSON object validated by the bridge.",
+           "Artifact probes are read-only; missing saved state is reported "
+           "as configured:false with a hint, never guessed.",
+           "Sealed artifacts expose integrity_valid so tampering is visible.",
            "Refusals are structured JSON with an error field; the command "
            "does not invent an answer."],
     see_also=["ask", "status", "observe"],
@@ -246,19 +257,24 @@ Use `status` to list probe names, or `ask` to let the on-device model choose."""
 
 _add("ask", _c(
     "let the on-device model choose a probe and execute it",
-    """Natural-language front door to the frozen probe menu. The local model
+    """Natural-language front door to the frozen 18-probe menu. The local model
 selects one probe from the reviewed set, Plasma executes it, and the
 structured answer is returned. The model chooses *which* question to ask;
-it cannot author or modify a payload.
+it cannot author or modify a payload. Event probes read `--events`; artifact
+probes read `--root` (or `PLASMA_ROOT`) and remain read-only.
 
 Prefer `probe` in automation where determinism matters. Use `ask` for
 exploration and analyst-style questions.""",
     [
         ("Ask about persistence", "plasma ask --prompt \"what persistence exists on this host?\" --events C:\\ProgramData\\Plasma\\data\\events.jsonl"),
+        ("Ask about exposure", "plasma ask --prompt \"what vulnerabilities should we patch first?\" --root C:\\ProgramData\\Plasma"),
+        ("Ask about identity risk", "plasma ask --prompt \"any identity risks\" --root C:\\ProgramData\\Plasma"),
         ("Choose an explicit engine", "plasma ask --prompt \"show logon edges\" --engine embedded"),
     ],
     notes=["No network model is required by default; the embedded engine "
-           "and weights are used.",
+           "and weights are used; weights never change during a release.",
+           "The menu is data: triggers and narrow schemas are tuned against "
+           "a golden selection matrix in tests.",
            "If the model cannot choose a valid probe, Plasma returns a "
            "structured refusal instead of a guess."],
     see_also=["probe", "status", "observe"],

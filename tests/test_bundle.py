@@ -10,7 +10,7 @@ from plasma.manifest import verify_manifest
 def test_build_bundle(tmp_path):
     result = build_bundle(tmp_path / "dist", "0.5.0")
     assert result["ok"] is True
-    assert result["probes"] == 10
+    assert result["probes"] == 18
     stage = tmp_path / "dist" / "plasma-0.5.0"
     for rel in [
         "instance/needle_menu.json", "instance/models.py", "instance/bridge.py",
@@ -44,7 +44,7 @@ def test_manifest_records_sensor_requirements(tmp_path):
     assert manifest["sensor_requirements"]["whids"]["required"] is True
     assert manifest["sensor_requirements"]["sysmon"]["required"] is True
     assert manifest["sensor_requirements"]["sealighter"]["required"] is False
-    assert manifest["instance"]["probes"] == 10
+    assert manifest["instance"]["probes"] == 18
 
 
 def test_bundle_includes_whids_payload_and_binary(tmp_path):

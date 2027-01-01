@@ -1,31 +1,46 @@
-Plasma — Phase-4 verification record
-Instance : neuralOS/needle frozen instance over normalized EDR events
+Plasma — Phase-4 verification record (2.4.0)
+Instance : neuralOS/needle frozen instance over normalized EDR events and local artifacts
+Menu     : 18 read-only probes (10 event/graph + 8 artifact), weights unchanged (needle3.cact)
 Corpus   : samples/plasma_events.jsonl — 107 events (3 hosts, 8 kinds, 2 sources)
-Built    : 2026-10-18
 Runtime  : engine (selection-only) + Python bridge / PowerShell bridge
+Built    : 2026-10-18 (instance); refreshed 2.4.0 (menu and artifact probes)
 
 1. COVERAGE — PASS
-   107 / 107 records parsed through models.PlasmaEvent (100.0%, gate >= 95%).
+   107 / 107 events parsed through models.PlasmaEvent (100.0%, gate >= 95%).
    PowerShell bridge parity: 107 / 107 shape-checked (100.0%).
 
-2. SELECTION — PASS (probe level 19/19)
-   Matrix in instance/golden.json. All phrasings selected the intended probe.
-   Known small-model argument quirks observed and mitigated:
-   - "processes run by svcbackup" initially bound user text to host;
-     process/user descriptions and a "processes run by" trigger were added.
-   - "connections to port 4444" initially placed 4444 in dest_ip;
-     dest_ip now carries an IPv4 pattern in the menu grammar.
-   Determinism: repeated identical prompts produce identical selections.
+2. SELECTION — PASS (probe level 35 / 35)
+   Matrix in instance/golden.json across legacy and new probes.
+   All 35 phrasings selected the intended probe with grounded arguments.
+   Model schemas for artifact probes are intentionally narrow:
+   - plasma_assessment: optional focus enum only;
+   - plasma_queue: optional status enum only;
+   - other artifact probes: no model arguments (direct probe CLI still
+     validates severity/kev/finding_type/user/status/module/limit filters).
+   Triggers include exact phrasings for the new probes so retrieval cannot
+   drop them; determinism checked by repeated runs.
 
-3. TRUTH CHECK — PASS
+3. ARTIFACT PROBES — PASS
+   plasma_assessment / plasma_exposure / plasma_itdr / plasma_queue /
+   plasma_playbooks / plasma_supply / plasma_tenants / plasma_enterprise.
+   Python and PowerShell bridges return parity fields for configured state,
+   filters, caps, missing-state hints and seal checks.
+   Sealed artifacts (assess, ITDR, SBOM, attestation, ecosystem catalog) are
+   verified with canonical JSON; tampering yields integrity_valid: false.
+   HA state mirror: state/ha-status.json is updated by every queue mutation
+   and read portably by both bridges; Python falls back to read-only SQLite.
+   Read-only gate: hashing the entire state tree before/after all probes
+   (Python and PowerShell) shows no files created, modified or removed.
+
+4. TRUTH CHECK — PASS
    plasma_overview.events = 107 = raw JSONL line count.
    plasma_alerts(critical) = 4; plasma_search("certutil") = 2; both verified
    against direct reads of the corpus.
 
-4. GRAPH GATE — PASS (declaration)
+5. GRAPH GATE — PASS (declaration)
    graph_edges.json declares 9 exact_fk edges; graph_probes = 2
    (overview, neighbors); disjoint = [] (single-source corpus).
 
-5. INTEGRITY
+6. INTEGRITY
    manifest.json lists every frozen artifact with SHA256; install.ps1 verifies
    all hashes and rejects missing or extra files before staging.

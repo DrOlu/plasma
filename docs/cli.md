@@ -159,13 +159,18 @@ trigger.
 ```text
 plasma health [--root PATH]
 plasma status [--events FILE]
-plasma probe --tool NAME --events FILE
-plasma ask --prompt "..." --events FILE
+plasma probe --tool NAME --events FILE [--root DIR] [--args JSON]
+plasma ask --prompt "..." --events FILE [--root DIR]
 ```
 
 `health` = checks + verdict, including whether present Plasma tasks carry
-an `AtStartup` trigger. `status` = bundle identity + probe menu.
+an `AtStartup` trigger. `status` = bundle identity + 18-probe menu.
 `probe`/`ask` = run one named probe, or let the on-device model choose one.
+Event probes use `--events`; the eight artifact probes (`plasma_assessment`,
+`plasma_exposure`, `plasma_itdr`, `plasma_queue`, `plasma_playbooks`,
+`plasma_supply`, `plasma_tenants`, `plasma_enterprise`) use `--root` or
+`PLASMA_ROOT` and read only saved local state. See [Frozen probe menu](probes.md)
+for the complete table, filters and integrity contract.
 Refusals are structured, never guesses.
 
 ### identity

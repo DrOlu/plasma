@@ -25,6 +25,22 @@ GOLDEN = [
     ("graph overview", "plasma_graph_overview"),
     ("neighbors of p.exe", "plasma_graph_neighbors"),
     ("what connects to 185.220.101.4", "plasma_graph_neighbors"),
+    ("host security posture", "plasma_assessment"),
+    ("configuration findings", "plasma_assessment"),
+    ("what vulnerabilities should we patch first", "plasma_exposure"),
+    ("known exploited vulnerabilities", "plasma_exposure"),
+    ("any identity risks", "plasma_itdr"),
+    ("privileged identity paths", "plasma_itdr"),
+    ("what jobs are queued", "plasma_queue"),
+    ("any failed fleet jobs", "plasma_queue"),
+    ("which playbooks need approval", "plasma_playbooks"),
+    ("failed playbook runs", "plasma_playbooks"),
+    ("is the release attested", "plasma_supply"),
+    ("supply chain attestation status", "plasma_supply"),
+    ("list tenants", "plasma_tenants"),
+    ("tenant quotas", "plasma_tenants"),
+    ("which enterprise modules are configured", "plasma_enterprise"),
+    ("enterprise readiness", "plasma_enterprise"),
 ]
 
 

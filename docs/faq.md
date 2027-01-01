@@ -118,8 +118,12 @@ secret manager) holds the values.
 ### Is the model fine-tunable for my estate?
 
 The supported adaptation is the **probe menu**, not the weights: add a
-probe, run the gap loop, re-export the menu, redeploy the same bundle.
-Weight fine-tuning of the tiny router is not shipped as a supported path.
+probe to `needle_menu.json` and both bridges, add golden prompts, run the
+selection matrix, rebuild the bundle/exe and redeploy. The frozen weights
+stay byte-identical. The 2.4.0 menu has 18 read-only probes, including eight
+artifact probes over saved assessment, SBOM, ITDR, queue, playbook,
+supply-chain, tenant and enterprise state. Weight fine-tuning of the tiny
+router is not shipped as a supported path.
 
 ### Is Plasma signed?
 

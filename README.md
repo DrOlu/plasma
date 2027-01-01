@@ -128,6 +128,9 @@ plasma ask --bundle dist/plasma-0.1.0 --prompt "show me the critical alerts"
 
 # Execute one probe directly
 plasma probe --bundle dist/plasma-0.1.0 --tool plasma_overview
+
+# Artifact probes read saved state under --root
+plasma probe --tool plasma_itdr --root C:\ProgramData\Plasma
 ```
 
 Windows install:
@@ -140,17 +143,26 @@ Windows install:
 
 ## Frozen instance
 
-Ten read-only probes: `plasma_overview`, `plasma_recent`, `plasma_alerts`,
-`plasma_processes`, `plasma_network`, `plasma_dns`, `plasma_persistence`,
-`plasma_search`, `plasma_graph_overview`, `plasma_graph_neighbors`.
+Eighteen read-only probes (2.4.0): the ten event/graph probes
+`plasma_overview`, `plasma_recent`, `plasma_alerts`, `plasma_processes`,
+`plasma_network`, `plasma_dns`, `plasma_persistence`, `plasma_search`,
+`plasma_graph_overview`, `plasma_graph_neighbors`, plus eight artifact
+probes over saved local state: `plasma_assessment`, `plasma_exposure`,
+`plasma_itdr`, `plasma_queue`, `plasma_playbooks`, `plasma_supply`,
+`plasma_tenants` and `plasma_enterprise`.
 
 * results are digests capped at 25 rows plus counts — never raw dumps;
-* every record passes the strict `PlasmaEvent` model (Python) or generated
-  shape checks (PowerShell);
+* every event record passes the strict `PlasmaEvent` model (Python) or
+  generated shape checks (PowerShell); artifact probes verify sealed
+  `integrity.sha256` and report `integrity_valid`;
 * event source: `PLASMA_EVENTS`, port/instance-local store, then
   `C:\ProgramData\Plasma\data\events.jsonl`;
+* artifact source: `--root`, then `PLASMA_ROOT`, then the platform root
+  (`C:\ProgramData\Plasma` on Windows, `/var/lib/plasma` elsewhere);
 * build once, freeze, deploy identical artifacts fleet-wide; per-host values
-  live in `config.json`, never in the instance.
+  live in `config.json`, never in the instance;
+* see [docs/probes.md](docs/probes.md) for the full probe reference, filters
+  and integrity model.
 
 ## WHIDS integration (two-way)
 

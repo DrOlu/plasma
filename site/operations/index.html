@@ -728,6 +728,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../probes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frozen probe menu
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../control-plane/" class="md-nav__link">
         
   
@@ -2633,11 +2661,16 @@ baseline with a failed collection.</p>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">ask</span> <span class="p">-</span><span class="n">-prompt</span> <span class="s2">"critical alerts"</span> <span class="p">-</span><span class="n">-events</span> <span class="p">&lt;</span><span class="n">store</span><span class="p">&gt;</span>
 <span class="n">plasma</span> <span class="n">ask</span> <span class="p">-</span><span class="n">-prompt</span> <span class="s2">"network connections to 203.0.113.9"</span> <span class="p">-</span><span class="n">-events</span> <span class="p">&lt;</span><span class="n">store</span><span class="p">&gt;</span>
 <span class="n">plasma</span> <span class="n">probe</span> <span class="p">-</span><span class="n">-tool</span> <span class="n">plasma_persistence</span> <span class="p">-</span><span class="n">-events</span> <span class="p">&lt;</span><span class="n">store</span><span class="p">&gt;</span>
+<span class="n">plasma</span> <span class="n">ask</span> <span class="p">-</span><span class="n">-prompt</span> <span class="s2">"any identity risks"</span> <span class="p">-</span><span class="n">-root</span> <span class="n">C</span><span class="p">:\</span><span class="n">ProgramData</span><span class="p">\</span><span class="n">Plasma</span>
+<span class="n">plasma</span> <span class="n">probe</span> <span class="p">-</span><span class="n">-tool</span> <span class="n">plasma_exposure</span> <span class="p">-</span><span class="n">-root</span> <span class="n">C</span><span class="p">:\</span><span class="n">ProgramData</span><span class="p">\</span><span class="n">Plasma</span> <span class="p">-</span><span class="n">-args</span> <span class="s1">'{"kev":true}'</span>
 <span class="n">plasma</span> <span class="n">status</span> <span class="p">-</span><span class="n">-events</span> <span class="p">&lt;</span><span class="n">store</span><span class="p">&gt;</span>
 </code></pre></div>
-<p><code>status</code> shows the bundle identity and the probe menu; <code>probe</code> runs one
-named probe; <code>ask</code> lets the on-device model choose the probe. Every answer
-is JSON; refusals are structured (<code>GATE_VERSION 1</code>), never guesses.</p>
+<p><code>status</code> shows the bundle identity and the 18-probe menu; <code>probe</code> runs one
+named probe; <code>ask</code> lets the on-device model choose the probe. Event probes
+use <code>--events</code>; artifact probes use <code>--root</code> (or <code>PLASMA_ROOT</code>) and read
+only saved local state under the root, verifying seals and reporting
+<code>integrity_valid</code>. Every answer is JSON; refusals are structured
+(<code>GATE_VERSION 1</code>), never guesses. See <a href="../probes/">Frozen probe menu</a>.</p>
 <h2 id="observatory-self-knowledge">Observatory (self-knowledge)<a class="headerlink" href="#observatory-self-knowledge" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">observe</span> <span class="n">attest</span>
 <span class="n">plasma</span> <span class="n">observe</span> <span class="n">sketch</span>

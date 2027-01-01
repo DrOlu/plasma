@@ -271,12 +271,17 @@ baseline with a failed collection.
 plasma ask --prompt "critical alerts" --events <store>
 plasma ask --prompt "network connections to 203.0.113.9" --events <store>
 plasma probe --tool plasma_persistence --events <store>
+plasma ask --prompt "any identity risks" --root C:\ProgramData\Plasma
+plasma probe --tool plasma_exposure --root C:\ProgramData\Plasma --args '{"kev":true}'
 plasma status --events <store>
 ```
 
-`status` shows the bundle identity and the probe menu; `probe` runs one
-named probe; `ask` lets the on-device model choose the probe. Every answer
-is JSON; refusals are structured (`GATE_VERSION 1`), never guesses.
+`status` shows the bundle identity and the 18-probe menu; `probe` runs one
+named probe; `ask` lets the on-device model choose the probe. Event probes
+use `--events`; artifact probes use `--root` (or `PLASMA_ROOT`) and read
+only saved local state under the root, verifying seals and reporting
+`integrity_valid`. Every answer is JSON; refusals are structured
+(`GATE_VERSION 1`), never guesses. See [Frozen probe menu](probes.md).
 
 ## Observatory (self-knowledge)
 

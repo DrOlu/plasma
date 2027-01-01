@@ -728,6 +728,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../probes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frozen probe menu
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../control-plane/" class="md-nav__link">
         
   
@@ -3114,12 +3142,17 @@ trigger.</p>
 <h3 id="health-status-probe-ask">health / status / probe / ask<a class="headerlink" href="#health-status-probe-ask" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma health [--root PATH]
 plasma status [--events FILE]
-plasma probe --tool NAME --events FILE
-plasma ask --prompt "..." --events FILE
+plasma probe --tool NAME --events FILE [--root DIR] [--args JSON]
+plasma ask --prompt "..." --events FILE [--root DIR]
 </code></pre></div>
 <p><code>health</code> = checks + verdict, including whether present Plasma tasks carry
-an <code>AtStartup</code> trigger. <code>status</code> = bundle identity + probe menu.
+an <code>AtStartup</code> trigger. <code>status</code> = bundle identity + 18-probe menu.
 <code>probe</code>/<code>ask</code> = run one named probe, or let the on-device model choose one.
+Event probes use <code>--events</code>; the eight artifact probes (<code>plasma_assessment</code>,
+<code>plasma_exposure</code>, <code>plasma_itdr</code>, <code>plasma_queue</code>, <code>plasma_playbooks</code>,
+<code>plasma_supply</code>, <code>plasma_tenants</code>, <code>plasma_enterprise</code>) use <code>--root</code> or
+<code>PLASMA_ROOT</code> and read only saved local state. See <a href="../probes/">Frozen probe menu</a>
+for the complete table, filters and integrity contract.
 Refusals are structured, never guesses.</p>
 <h3 id="identity">identity<a class="headerlink" href="#identity" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>plasma identity pull --events FILE [--host NAME] [--since MINUTES]

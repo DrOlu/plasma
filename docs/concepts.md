@@ -15,7 +15,7 @@ desk asks questions when there is a reason to.**
         │  memory scan (on demand) ─────────┤                                     │
         │  ETW tap (on demand)              ▼                                     │
         │                       frozen neuralOS instance                          │
-        │                       (menu of 10 probes, refuses unknowns)             │
+        │                       (menu of 18 probes, refuses unknowns)             │
         └───────────────────────────────┬─────────────────────────────────────────┘
                                         │  pull over WinRM / SSM
                                         ▼

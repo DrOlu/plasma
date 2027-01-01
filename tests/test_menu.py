@@ -4,6 +4,9 @@ EXPECTED = {
     "plasma_overview", "plasma_recent", "plasma_alerts", "plasma_processes",
     "plasma_network", "plasma_dns", "plasma_persistence", "plasma_search",
     "plasma_graph_overview", "plasma_graph_neighbors",
+    "plasma_assessment", "plasma_exposure", "plasma_itdr", "plasma_queue",
+    "plasma_playbooks", "plasma_supply", "plasma_tenants",
+    "plasma_enterprise",
 }
 
 
@@ -13,7 +16,7 @@ def load(instance_dir):
 
 def test_probe_count_and_names(instance_dir):
     menu = load(instance_dir)
-    assert len(menu) <= 12
+    assert len(menu) <= 24
     assert {p["name"] for p in menu} == EXPECTED
 
 
@@ -37,6 +40,18 @@ def test_arguments_are_caged(instance_dir):
     assert port["minimum"] == 0 and port["maximum"] == 65535
     assert by_name["plasma_search"]["parameters"]["required"] == ["text"]
     assert by_name["plasma_graph_neighbors"]["parameters"]["required"] == ["node"]
+    assert by_name["plasma_assessment"]["parameters"]["properties"]["focus"]["enum"] == [
+        "all", "risk", "config", "paths", "remediation"]
+    assert by_name["plasma_queue"]["parameters"]["properties"]["status"]["enum"] == [
+        "queued", "running", "retry", "succeeded", "failed", "cancelled", "partial"]
+    # Artifact probes without caged model arguments stay empty; their direct
+    # probe CLI still accepts validated filters.
+    assert by_name["plasma_itdr"]["parameters"]["properties"] == {}
+    assert by_name["plasma_exposure"]["parameters"]["properties"] == {}
+    assert by_name["plasma_playbooks"]["parameters"]["properties"] == {}
+    assert by_name["plasma_supply"]["parameters"]["properties"] == {}
+    assert by_name["plasma_tenants"]["parameters"]["properties"] == {}
+    assert by_name["plasma_enterprise"]["parameters"]["properties"] == {}
 
 
 def test_no_write_or_response_probes(instance_dir):

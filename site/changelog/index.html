@@ -726,6 +726,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../probes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frozen probe menu
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../control-plane/" class="md-nav__link">
         
   
@@ -1921,6 +1949,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#240-2027-01-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4.0 — 2027-01-01
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#230-2027-01-01" class="md-nav__link">
@@ -3340,6 +3379,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#240-2027-01-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4.0 — 2027-01-01
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#230-2027-01-01" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4735,6 +4785,22 @@
 
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<h2 id="240-2027-01-01">2.4.0 — 2027-01-01<a class="headerlink" href="#240-2027-01-01" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Expanded frozen probe menu (18 read-only probes).</strong> Added eight artifact-backed probes to the frozen neuralOS instance without changing the weights (<code>needle3.cact</code> stays byte-identical):</li>
+<li><code>plasma_assessment</code> — host risk score/grade, configuration and hardening findings, attack-path counts, remediation plan, focus filter (<code>assess/report.json</code>).</li>
+<li><code>plasma_exposure</code> — prioritised CVEs/SBOM exposure with KEV/EPSS, affected software and fixed versions (<code>sbom/report.json</code>, fallback <code>assess/report.json</code>).</li>
+<li><code>plasma_itdr</code> — identity risks, privileged paths, MFA gaps, stale privileged accounts, service-account findings and response plans (<code>itdr/report.json</code>).</li>
+<li><code>plasma_queue</code> — fleet jobs and HA SQLite queue status, retries, leases and recent jobs (<code>jobs/*.json</code>, <code>state/ha-status.json</code>, read-only SQLite fallback).</li>
+<li><code>plasma_playbooks</code> — SOAR playbook runs awaiting approval, failures, recent runs and built-ins (<code>playflow/runs.json</code>).</li>
+<li><code>plasma_supply</code> — signed attestation subjects, provenance builder, integrity and CycloneDX SBOM components (<code>supply/*.json</code>).</li>
+<li><code>plasma_tenants</code> — MSP tenant plans, active/suspended status, quotas, token count and bounded byte/event usage (<code>tenants/registry.json</code>).</li>
+<li><code>plasma_enterprise</code> — bounded readiness summary across 16 configured modules.</li>
+<li><strong>Read-only artifact contract.</strong> New probes read only saved local state under <code>--root</code> / <code>PLASMA_ROOT</code> (platform default <code>C:\ProgramData\Plasma</code> or <code>/var/lib/plasma</code>); missing state returns <code>configured:false</code> with a hint, never a guess. Sealed artifacts are verified with canonical JSON and report <code>integrity_valid</code>; tokens/hashes are never returned. Python and PowerShell bridges stay at parity (stdlib-only).</li>
+<li><strong>Narrow model schemas + triggers.</strong> The menu exposes only grounded arguments (assessment <code>focus</code>, queue <code>status</code>), with exact triggers for the new phrasings; 35/35 golden selection prompts pass on the shipped needle3 engine and weights, including argument checks. Direct probe CLI retains validated severity/KEV/finding_type/user/status/module/limit filters.</li>
+<li><strong>CLI and HA mirror.</strong> <code>plasma probe</code> and <code>plasma ask</code> accept <code>--root</code>, forwarded through the hidden frozen <code>_bridge</code> entry point; PowerShell bridge accepts <code>-Root</code>. HA queue mutations mirror a compact read model to <code>state/ha-status.json</code> so both bridges report queue state portably without SQLite.</li>
+<li><strong>Tests.</strong> 13 new probe/parity tests in <code>tests/test_probe_expansion.py</code> plus 16 new selection-matrix entries. Default suite: 1437 collected, 1400 passed, 37 skipped (engine-dependent selection skipped without weights; all 35 pass with the shipped engine). Ruff clean; bandit 0 medium/high; 333 served commands.</li>
+</ul>
 <h2 id="230-2027-01-01">2.3.0 — 2027-01-01<a class="headerlink" href="#230-2027-01-01" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>ITDR (<code>plasma enterprise itdr</code>).</strong> Offline identity exports (<code>plasma.itdr/1</code>) build a bounded graph (≤500 nodes/2,000 edges) of users, groups, roles and service accounts; finds privileged paths (depth ≤4) and flags missing MFA, stale privileged logons, old privileged passwords, disabled privileged members, privileged/old-secret service accounts and Kerberoastable services. Produces human-gated response plans and sealed/signed reports.</li>
@@ -4744,7 +4810,7 @@
 <li><strong>Supply-chain attestations (<code>plasma enterprise supply</code>).</strong> In-toto-style statements with SLSA-style provenance, SHA-256 subjects, Ed25519 signing and verification (integrity, shape, signature requirement, artifact digests), plus CycloneDX 1.5 SBOM generation.</li>
 <li><strong>Ecosystem (<code>plasma enterprise ecosystem</code>).</strong> Offline Terraform, Ansible, Helm and GitHub Actions templates; signed local package catalog with traversal rejection and per-file SHA-256 verification on install.</li>
 <li><strong>MSP multi-tenancy (<code>plasma enterprise tenant</code>).</strong> Scoped tenant directories, byte/event quotas, hashed tokens, suspend/resume and usage summary; the existing host-tenant registry is preserved.</li>
-<li><strong>Docs/help.</strong> 338 commands across help/CLI/docs; new "ITDR, SBOM &amp; scale" guide and updated PDFs/website.</li>
+<li><strong>Docs/help.</strong> 333 commands across help/CLI/docs; new "ITDR, SBOM &amp; scale" guide and updated PDFs/website.</li>
 <li><strong>Honest boundary.</strong> Signed kernel/ELAM driver, third-party pen test, SOC 2 Type II, FIPS validation, live vendor certification and real-cluster soak remain external work; 2.3.0 ships the interfaces, controls and evidence plumbing for them.</li>
 <li><strong>Tests.</strong> Added 15 tests (ITDR, SBOM, HA concurrency/reclaim, SOAR, supply chain, ecosystem catalog, tenants, CLI). Full suite: 1408 collected, 1387 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
 </ul>

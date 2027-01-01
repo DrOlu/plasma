@@ -305,7 +305,8 @@ def _find_model(bundle: str | None, engine: Path | None, explicit: str | None) -
     return None
 
 
-def _run_bridge(bundle: str | None, tool: str, args: dict, events: str | None) -> dict:
+def _run_bridge(bundle: str | None, tool: str, args: dict, events: str | None,
+                root: str | None = None) -> dict:
     inst = _instance_dir(bundle)
     payload = json.dumps(args or {}, separators=(",", ":"))
     py_bridge = inst / "bridge.py"
@@ -316,14 +317,20 @@ def _run_bridge(bundle: str | None, tool: str, args: dict, events: str | None) -
         cmd = [sys.executable, "_bridge", "--dir", str(inst), "--tool", tool, "--args", payload]
         if events:
             cmd += ["--events", events]
+        if root:
+            cmd += ["--root", root]
     elif py_bridge.exists():
         cmd = [sys.executable, str(py_bridge), "--tool", tool, "--args", payload]
         if events:
             cmd += ["--events", events]
+        if root:
+            cmd += ["--root", root]
     elif ps_bridge.exists():
         cmd = ["pwsh", "-NoProfile", "-File", str(ps_bridge), "-Tool", tool, "-ArgsJson", payload]
         if events:
             cmd += ["-EventsPath", events]
+        if root:
+            cmd += ["-Root", root]
     else:
         return {"error": "no bridge found in bundle instance/"}
     env = os.environ.copy()
@@ -367,7 +374,8 @@ def cmd_probe(args) -> int:
     except json.JSONDecodeError as exc:
         print(json.dumps({"error": f"bad --args JSON: {exc}"}))
         return 2
-    result = _run_bridge(args.bundle, args.tool, payload, args.events)
+    result = _run_bridge(args.bundle, args.tool, payload, args.events,
+                         args.root)
     print(json.dumps(result, indent=2))
     return 0 if "error" not in result else 1
 
@@ -406,7 +414,8 @@ def cmd_ask(args) -> int:
                           "note": "no probe selected"}, indent=2))
         return 0
     call = calls[0]
-    result = _run_bridge(bundle, call["name"], call.get("arguments", {}), args.events)
+    result = _run_bridge(bundle, call["name"], call.get("arguments", {}),
+                         args.events, args.root)
     print(json.dumps({
         "prompt": args.prompt,
         "selection": {"probe": call["name"], "arguments": call.get("arguments", {}),
@@ -3671,6 +3680,8 @@ def cmd_internal_bridge(args) -> int:
         return 2
     if args.events:
         os.environ["PLASMA_EVENTS"] = args.events
+    if args.root:
+        os.environ["PLASMA_ROOT"] = args.root
     sys.path.insert(0, str(inst))
     try:
         spec = importlib.util.spec_from_file_location("plasma_frozen_bridge", bridge_file)
@@ -4329,6 +4340,8 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--tool", required=True)
     pr.add_argument("--args", default="{}")
     pr.add_argument("--events", default=None)
+    pr.add_argument("--root", default=None,
+                    help="Plasma state root for artifact probes (default: PLASMA_ROOT or platform root)")
     pr.set_defaults(func=cmd_probe)
 
     a = sub.add_parser("ask", help="select a probe with the engine and execute it")
@@ -4338,6 +4351,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--model", default=None)
     a.add_argument("--system", default=None)
     a.add_argument("--events", default=None)
+    a.add_argument("--root", default=None,
+                   help="Plasma state root for artifact probes (default: PLASMA_ROOT or platform root)")
     a.set_defaults(func=cmd_ask)
 
     s = sub.add_parser("status", help="verify a bundle and report coverage")
@@ -5888,6 +5903,7 @@ def build_parser() -> argparse.ArgumentParser:
     hb.add_argument("--tool", default=None)
     hb.add_argument("--args", default="{}")
     hb.add_argument("--events", default=None)
+    hb.add_argument("--root", default=None)
     hb.add_argument("--coverage", action="store_true")
     hb.set_defaults(func=cmd_internal_bridge)
 
