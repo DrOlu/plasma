@@ -297,6 +297,9 @@ def test_ha_concurrent_claims_are_unique(tmp_path):
         list(pool.map(worker, [f"w{i}" for i in range(6)]))
     assert len(claimed) == 24 and len(set(claimed)) == 24
     assert ha.stats(root)["by_status"]["succeeded"] == 24
+    snapshot = ha.status_snapshot(root)
+    assert snapshot and snapshot["total"] == 24
+    assert snapshot["by_status"]["succeeded"] == 24
 
 
 # -- conditional SOAR playbooks -------------------------------------------

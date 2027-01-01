@@ -253,7 +253,21 @@ def _write_snapshot(root) -> dict:
     doc = _snapshot_doc(root)
     path = agentstate.base(root) / SNAPSHOT_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    agentstate.write_json(path, doc)
+    # The snapshot is a portable read model, not the queue of record.  On
+    # Windows concurrent workers can briefly collide on os.replace; serialize
+    # writers and never fail a queue transaction because the mirror raced.
+    try:
+        with agentstate.lock(path.with_suffix(".lock"), timeout=5, stale=60):
+            for attempt in range(3):
+                try:
+                    agentstate.write_json(path, doc)
+                    break
+                except OSError:
+                    if attempt == 2:
+                        break
+                    time.sleep(0.05)
+    except (OSError, TimeoutError):
+        pass
     return doc
 
 
