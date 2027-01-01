@@ -121,6 +121,19 @@ def test_config_findings_cover_weaknesses_and_are_deterministic():
     assert [f["id"] for f in findings] == [f["id"] for f in again]
     hijack = next(f for f in findings if f["type"] == "service_path_hijack")
     assert hijack["severity"] == "critical" and hijack["controls"]
+    # Services with arguments are not unquoted-path findings unless the
+    # executable path itself contains a space.
+    no_arg_fp = assess.normalize_inventory({
+        "host": "x", "platform": "windows",
+        "services": [{"name": "svc", "account": "LocalSystem",
+                      "binary_path": "C:\\Windows\\System32\\svchost.exe -k netsvcs"},
+                     {"name": "spaced", "account": "LocalSystem",
+                      "binary_path": "C:\\Program Files\\My App\\svc.exe -run"}],
+    })
+    types = [f["type"] for f in assess.config_findings(no_arg_fp)]
+    unquoted = [f for f in assess.config_findings(no_arg_fp)
+                if f["type"] == "unquoted_service_path"]
+    assert len(unquoted) == 1 and "spaced" in unquoted[0]["detail"]
     # Clean host has no high findings.
     clean = assess.normalize_inventory({
         "host": "clean", "platform": "windows",

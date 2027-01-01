@@ -537,8 +537,11 @@ def config_findings(inventory: dict) -> list[dict]:
                 "Move the service binary to an administrator-only directory "
                 "and restrict write ACLs.",
                 ["T1574.009"]))
-        if raw and " " in raw.strip() and not raw.strip().startswith('"') and \
-                ".exe" in raw.lower() and privileged:
+        stripped = raw.strip()
+        unquoted_binary = _binary_path(stripped)
+        if stripped and not stripped.startswith('"') and \
+                " " in unquoted_binary and ".exe" in unquoted_binary.lower() \
+                and privileged:
             findings.append(_finding(
                 "unquoted_service_path", "high", 8,
                 "Unquoted service path",
