@@ -2152,13 +2152,13 @@ canonical <code>bin\plasma.exe</code> and restarts the registered tasks, so an u
 leaves the running node reporting the package version rather than the
 previous release.</p>
 <h2 id="silent-install">Silent install<a class="headerlink" href="#silent-install" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span>
+<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span>
 </code></pre></div>
 <p>Custom data root (e.g. a larger volume):</p>
-<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span> <span class="n">PLASMA_ROOT</span><span class="p">=</span><span class="s2">"D:\Plasma"</span>
+<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span> <span class="n">PLASMA_ROOT</span><span class="p">=</span><span class="s2">"D:\Plasma"</span>
 </code></pre></div>
 <p>Diagnostic log:</p>
-<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span> <span class="p">/</span><span class="n">l</span><span class="p">*</span><span class="n">v</span> <span class="n">C</span><span class="p">:\</span><span class="n">Windows</span><span class="p">\</span><span class="n">Temp</span><span class="p">\</span><span class="n">plasma-msi</span><span class="p">.</span><span class="n">log</span>
+<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span> <span class="p">/</span><span class="n">l</span><span class="p">*</span><span class="n">v</span> <span class="n">C</span><span class="p">:\</span><span class="n">Windows</span><span class="p">\</span><span class="n">Temp</span><span class="p">\</span><span class="n">plasma-msi</span><span class="p">.</span><span class="n">log</span>
 </code></pre></div>
 <p>Requirements: Windows x64, local administrator, ~200 MB disk. Internet is
 optional — with it, the installer provisions Sysmon automatically; without
@@ -2166,7 +2166,7 @@ it the node installs in MINIMAL mode (identity + ETW tap).</p>
 <h2 id="group-policy-deployment">Group Policy deployment<a class="headerlink" href="#group-policy-deployment" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Put the MSI on a share the computer accounts can read, e.g.
-   <code>\\fileserver\software\plasma\plasma-1.4.0-windows-x64.msi</code>.</li>
+   <code>\\fileserver\software\plasma\plasma-2.4.0-windows-x64.msi</code>.</li>
 <li>Group Policy Management → create/edit a GPO for the target OU →
    <strong>Computer Configuration → Policies → Software Settings → Software
    installation</strong>.</li>

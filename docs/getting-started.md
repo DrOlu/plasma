@@ -13,7 +13,7 @@
 ## Install
 
 ```powershell
-.\plasma-<version>-windows-x64.exe install
+.\plasma-2.4.0-windows-x64.exe install
 ```
 
 The installer is **intelligent** — it inspects the box and picks a mode:
@@ -28,7 +28,7 @@ The installer is **intelligent** — it inspects the box and picks a mode:
 Always preview first:
 
 ```powershell
-.\plasma-<version>-windows-x64.exe install --dry-run
+.\plasma-2.4.0-windows-x64.exe install --dry-run
 ```
 
 Useful flags:

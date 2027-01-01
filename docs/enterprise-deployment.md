@@ -88,15 +88,15 @@ PKI.
 
 ```powershell
 # 1. Download the release assets and verify them
-Get-FileHash .\plasma-1.25.0-windows-x64.exe -Algorithm SHA256
+Get-FileHash .\plasma-2.4.0-windows-x64.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS
-Get-AuthenticodeSignature .\plasma-1.25.0-windows-x64.exe | Format-List
+Get-AuthenticodeSignature .\plasma-2.4.0-windows-x64.exe | Format-List
 
 # 2. Dry-run the install plan
-.\plasma-1.25.0-windows-x64.exe install --dry-run
+.\plasma-2.4.0-windows-x64.exe install --dry-run
 
 # 3. Install
-.\plasma-1.25.0-windows-x64.exe install
+.\plasma-2.4.0-windows-x64.exe install
 
 # 4. Verify
 plasma --version
@@ -108,7 +108,7 @@ plasma whids status
 The MSI equivalent:
 
 ```powershell
-msiexec /i plasma-1.25.0-windows-x64.msi /qn /norestart /l*v C:\Windows\Temp\plasma-msi.log
+msiexec /i plasma-2.4.0-windows-x64.msi /qn /norestart /l*v C:\Windows\Temp\plasma-msi.log
 ```
 
 The installer:
@@ -138,9 +138,9 @@ use a user logon script: the install needs SYSTEM.
 Example startup script:
 
 ```powershell
-$src = '\\dfs\software\plasma\plasma-1.25.0-windows-x64.msi'
+$src = '\\dfs\software\plasma\plasma-2.4.0-windows-x64.msi'
 $sum = '\\dfs\software\plasma\SHA256SUMS'
-$expected = (Get-Content $sum | Select-String 'plasma-1.25.0-windows-x64.msi').Line.Split()[0]
+$expected = (Get-Content $sum | Select-String 'plasma-2.4.0-windows-x64.msi').Line.Split()[0]
 $actual = (Get-FileHash $src -Algorithm SHA256).Hash.ToLower()
 if ($actual -ne $expected.ToLower()) { throw 'Plasma MSI hash mismatch' }
 Start-Process msiexec.exe -ArgumentList "/i `"$src`" /qn /norestart" -Wait
@@ -150,7 +150,7 @@ Start-Process msiexec.exe -ArgumentList "/i `"$src`" /qn /norestart" -Wait
 
 - **Detection method:** file `C:\ProgramData\Plasma\bin\plasma.exe` exists
   and `plasma --version` returns the expected version.
-- **Install command:** `msiexec /i plasma-1.25.0-windows-x64.msi /qn /norestart`
+- **Install command:** `msiexec /i plasma-2.4.0-windows-x64.msi /qn /norestart`
 - **Return codes:** `0` and `3010` success; `1641` reboot initiated.
 - **Requirement:** 64-bit Windows, PowerShell 5.1, local administrator.
 - Deploy to a pilot collection first; use the same ring tags as the GPO path.
@@ -160,7 +160,7 @@ Start-Process msiexec.exe -ArgumentList "/i `"$src`" /qn /norestart" -Wait
 Use MINIMAL only where Sysmon/WHIDS cannot be installed:
 
 ```powershell
-.\plasma-1.25.0-windows-x64.exe install --skip-whids
+.\plasma-2.4.0-windows-x64.exe install --skip-whids
 ```
 
 MINIMAL still provides identity events, the ETW tap, DTrace (where present),
@@ -180,7 +180,7 @@ A production-oriented example:
 
 ```json
 {
-  "version": "1.25.0",
+  "version": "2.4.0",
   "events_path": "C:\\ProgramData\\Plasma\\data\\events.jsonl",
   "sensors": {
     "whids": {"status": "active", "min_version": "1.7.0"},

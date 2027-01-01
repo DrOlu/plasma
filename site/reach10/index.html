@@ -2212,8 +2212,8 @@
   
 
 
-<h1 id="itdr-exposure-scale-and-ecosystem-230">ITDR, exposure, scale and ecosystem (2.3.0)<a class="headerlink" href="#itdr-exposure-scale-and-ecosystem-230" title="Permanent link">&para;</a></h1>
-<p>Plasma 2.3.0 closes the largest code-solvable enterprise gaps while keeping the
+<h1 id="itdr-exposure-scale-and-ecosystem-230">ITDR, exposure, scale and ecosystem (2.3.0+)<a class="headerlink" href="#itdr-exposure-scale-and-ecosystem-230" title="Permanent link">&para;</a></h1>
+<p>Plasma 2.3.0 introduced the largest code-solvable enterprise additions, carried forward in 2.4.0 while keeping the
 lake-less contract: bounded local JSON, hash-sealed evidence, explicit
 approvals and no central log store. Every command below is offline-first and
 returns structured JSON.</p>
@@ -2295,7 +2295,7 @@ spn, password_age_days, owner), plus explicit <code>access</code> edges.</p>
 <h2 id="supply-chain-attestations-and-sbom-generation">Supply-chain attestations and SBOM generation<a class="headerlink" href="#supply-chain-attestations-and-sbom-generation" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">supply</span> <span class="p">-</span><span class="n">-action</span> <span class="n">attest</span> <span class="p">-</span><span class="n">-path</span> <span class="n">plasma</span><span class="p">.</span><span class="n">exe</span> <span class="p">-</span><span class="n">-private-key</span> <span class="n">key</span><span class="p">.</span><span class="n">pem</span> <span class="p">-</span><span class="n">-apply</span>
 <span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">supply</span> <span class="p">-</span><span class="n">-action</span> <span class="n">verify</span> <span class="p">-</span><span class="n">-path</span> <span class="n">supply</span><span class="p">/</span><span class="n">attestation</span><span class="p">.</span><span class="n">json</span> <span class="p">-</span><span class="n">-public-key</span> <span class="n">key</span><span class="p">.</span><span class="n">pem</span>
-<span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">supply</span> <span class="p">-</span><span class="n">-action</span> <span class="n">sbom</span> <span class="p">-</span><span class="n">-path</span> <span class="n">packages</span><span class="p">.</span><span class="n">json</span> <span class="p">-</span><span class="n">-name</span> <span class="n">plasma</span> <span class="p">-</span><span class="n">-value</span> <span class="n">2</span><span class="p">.</span><span class="n">3</span><span class="p">.</span><span class="n">0</span> <span class="p">-</span><span class="n">-apply</span>
+<span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">supply</span> <span class="p">-</span><span class="n">-action</span> <span class="n">sbom</span> <span class="p">-</span><span class="n">-path</span> <span class="n">packages</span><span class="p">.</span><span class="n">json</span> <span class="p">-</span><span class="n">-name</span> <span class="n">plasma</span> <span class="p">-</span><span class="n">-value</span> <span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0</span> <span class="p">-</span><span class="n">-apply</span>
 </code></pre></div>
 <ul>
 <li>Produces in-toto-style Statements (<code>https://in-toto.io/Statement/v1</code>) with
@@ -2344,7 +2344,7 @@ below, but it cannot honestly claim them without external work:</p>
 <thead>
 <tr>
 <th>Capability</th>
-<th>What exists in 2.3.0</th>
+<th>What exists in Plasma 2.4.0</th>
 <th>What is still required</th>
 </tr>
 </thead>
@@ -2377,7 +2377,7 @@ below, but it cannot honestly claim them without external work:</p>
 </tbody>
 </table>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
-<p>The 2.3.0 additions are covered by dedicated unit and CLI tests for ITDR,
+<p>The ITDR/exposure/scale additions are covered by dedicated unit and CLI tests for ITDR,
 SBOM scoring/tamper detection, HA concurrency/reclaim/leases, SOAR conditions
 and approvals, attestations/SBOM, templates/catalog tampering, tenant quotas
 and the enterprise CLI flow.</p>

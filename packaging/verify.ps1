@@ -12,7 +12,7 @@
 
 .EXAMPLE
   .\verify.ps1 -Bundle C:\ProgramData\Plasma\current -EventsPath C:\ProgramData\Plasma\data\events.jsonl
-  .\verify.ps1 -Bundle .\plasma-0.1.0 -Engine .\engines\windows-x86_64\needle.exe -Model .\engines\windows-x86_64\needle3.cact
+  .\verify.ps1 -Bundle .\plasma-2.4.0 -Engine .\engines\windows-x86_64\needle.exe -Model .\engines\windows-x86_64\needle3.cact
 #>
 [CmdletBinding()]
 param(

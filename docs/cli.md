@@ -734,7 +734,7 @@ Integrity tooling for the embedded payload.
 | `PLASMA_TG_TOKEN` | Telegram alert token (via `notify.json` `token_env`) |
 | `WS1PW`, `WS2PW`, … | fleet inventory `password_env` values |
 
-## Enterprise 2.3.0 additions
+## Enterprise additions (2.3.0+)
 
 ```text
 # ITDR: offline identity graph, privileged paths, response plans, sealed report
@@ -763,7 +763,7 @@ plasma enterprise playflow --action runs --limit 20
 # Supply chain: in-toto/SLSA attestation, verification, CycloneDX SBOM
 plasma enterprise supply --action attest --path ARTIFACT [--private-key key.pem] [--apply]
 plasma enterprise supply --action verify --path supply/attestation.json [--public-key key.pem]
-plasma enterprise supply --action sbom --path packages.json [--name plasma] [--value 2.3.0] [--apply]
+plasma enterprise supply --action sbom --path packages.json [--name plasma] [--value 2.4.0] [--apply]
 
 # Ecosystem: Terraform/Ansible/Helm/Actions templates; signed local catalog
 plasma enterprise ecosystem --action templates --out DIR [--name terraform|ansible|helm|github-actions]

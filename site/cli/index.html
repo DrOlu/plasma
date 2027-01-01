@@ -2361,10 +2361,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#enterprise-230-additions" class="md-nav__link">
+  <a href="#enterprise-additions-230" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Enterprise 2.3.0 additions
+        Enterprise additions (2.3.0+)
       
     </span>
   </a>
@@ -2990,10 +2990,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#enterprise-230-additions" class="md-nav__link">
+  <a href="#enterprise-additions-230" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Enterprise 2.3.0 additions
+        Enterprise additions (2.3.0+)
       
     </span>
   </a>
@@ -3632,7 +3632,7 @@ plasma bundle build    [--out DIR] [--engines DIR] [--platform NAME]
 </tr>
 </tbody>
 </table>
-<h2 id="enterprise-230-additions">Enterprise 2.3.0 additions<a class="headerlink" href="#enterprise-230-additions" title="Permanent link">&para;</a></h2>
+<h2 id="enterprise-additions-230">Enterprise additions (2.3.0+)<a class="headerlink" href="#enterprise-additions-230" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code># ITDR: offline identity graph, privileged paths, response plans, sealed report
 plasma enterprise itdr --action scan --path identity.json [--apply --private-key key.pem]
 plasma enterprise itdr --action status [--public-key key.pem]
@@ -3659,7 +3659,7 @@ plasma enterprise playflow --action runs --limit 20
 # Supply chain: in-toto/SLSA attestation, verification, CycloneDX SBOM
 plasma enterprise supply --action attest --path ARTIFACT [--private-key key.pem] [--apply]
 plasma enterprise supply --action verify --path supply/attestation.json [--public-key key.pem]
-plasma enterprise supply --action sbom --path packages.json [--name plasma] [--value 2.3.0] [--apply]
+plasma enterprise supply --action sbom --path packages.json [--name plasma] [--value 2.4.0] [--apply]
 
 # Ecosystem: Terraform/Ansible/Helm/Actions templates; signed local catalog
 plasma enterprise ecosystem --action templates --out DIR [--name terraform|ansible|helm|github-actions]

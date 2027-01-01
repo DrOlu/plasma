@@ -2317,7 +2317,7 @@ without WHIDS — identity and the tap carry detection there.</p>
 <h3 id="whids-stuck-in-startpending">WHIDS stuck in StartPending<a class="headerlink" href="#whids-stuck-in-startpending" title="Permanent link">&para;</a></h3>
 <p>Seen in the field on Server 2022 with WHIDS 1.7.0: the service registers,
 starts, and never reaches Running (deterministic init hang).</p>
-<p>v1.4.0 handles it in three layers:</p>
+<p>Plasma 2.4.0 handles it in four layers:</p>
 <ol>
 <li><strong>Narrow channel list</strong> — <code>channels = [...four explicit logs]</code> instead of
    <code>"all"</code>; subscribing to every channel on the host is the known trigger.</li>
@@ -2328,7 +2328,7 @@ starts, and never reaches Running (deterministic init hang).</p>
 <li><strong>Diagnosis</strong> — <code>plasma whids diagnose</code> reports service state, start
    mode, binary/config presence, channel readability, recent SCM errors and
    the tail of <code>whids.log</code>, with the likely cause stated as data.</li>
-<li><strong>Watchdog (1.6.0)</strong> — the installer registers the
+<li><strong>Watchdog</strong> — the installer registers the
    <strong>PlasmaWhidsWatchdog</strong> task (SYSTEM, every two minutes), which runs
    <code>plasma whids ensure</code>. That command is a no-op while Running; for
    <code>StartPending</code> it force-stops and starts the service (Start-Service

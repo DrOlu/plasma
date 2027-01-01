@@ -17,7 +17,7 @@
   3 sensor dependency failure, 4 install target conflict.
 
 .EXAMPLE
-  .\install.ps1 -Bundle .\plasma-0.5.0 -DryRun
+  .\install.ps1 -Bundle .\plasma-2.4.0 -DryRun
 #>
 [CmdletBinding()]
 param(

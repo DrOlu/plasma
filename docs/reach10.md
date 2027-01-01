@@ -1,6 +1,6 @@
-# ITDR, exposure, scale and ecosystem (2.3.0)
+# ITDR, exposure, scale and ecosystem (2.3.0+)
 
-Plasma 2.3.0 closes the largest code-solvable enterprise gaps while keeping the
+Plasma 2.3.0 introduced the largest code-solvable enterprise additions, carried forward in 2.4.0 while keeping the
 lake-less contract: bounded local JSON, hash-sealed evidence, explicit
 approvals and no central log store. Every command below is offline-first and
 returns structured JSON.
@@ -94,7 +94,7 @@ plasma enterprise playflow --action run --name phishing-triage --extra '{"severi
 ```powershell
 plasma enterprise supply --action attest --path plasma.exe --private-key key.pem --apply
 plasma enterprise supply --action verify --path supply/attestation.json --public-key key.pem
-plasma enterprise supply --action sbom --path packages.json --name plasma --value 2.3.0 --apply
+plasma enterprise supply --action sbom --path packages.json --name plasma --value 2.4.0 --apply
 ```
 
 - Produces in-toto-style Statements (`https://in-toto.io/Statement/v1`) with
@@ -145,7 +145,7 @@ plasma enterprise tenant --action summary
 Plasma can ship the interfaces, local controls and verification for the items
 below, but it cannot honestly claim them without external work:
 
-| Capability | What exists in 2.3.0 | What is still required |
+| Capability | What exists in Plasma 2.4.0 | What is still required |
 |---|---|---|
 | Signed kernel driver, ELAM and PPL ETW-TI broker | User-mode ETW/ETW-TI ingestion, verification of an external broker | Microsoft-attestation-signed driver/ELAM, Partner Center submission, HLK and independent review |
 | Third-party penetration test, SOC 2 Type II, FIPS validation | Hardening, sealed audit evidence, compliance control mappings, FIPS deployment signal | External assessor, observation window, CMVP lab validation |
@@ -155,7 +155,7 @@ below, but it cannot honestly claim them without external work:
 
 ## Tests
 
-The 2.3.0 additions are covered by dedicated unit and CLI tests for ITDR,
+The ITDR/exposure/scale additions are covered by dedicated unit and CLI tests for ITDR,
 SBOM scoring/tamper detection, HA concurrency/reclaim/leases, SOAR conditions
 and approvals, attestations/SBOM, templates/catalog tampering, tenant quotas
 and the enterprise CLI flow.

@@ -50,7 +50,7 @@ The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 #    https://github.com/DrOlu/plasma/releases/latest
 
 # 2. install (intelligent mode choice: FULL or MINIMAL)
-.\plasma-<version>-windows-x64.exe install
+.\plasma-2.4.0-windows-x64.exe install
 
 # 3. verify
 plasma health
@@ -77,13 +77,15 @@ validation, operations and troubleshooting.
 
 The same material as printable, offline documents:
 
-- [Plasma Product Guide (PDF, 50 pages)](Plasma_Product_Guide.pdf) — architecture,
-  detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.
-- [Plasma Operations Guide (PDF, 39 pages)](Plasma_Operations_Guide.pdf) —
-  install, configuration, daily operations, prevention runbook, fleet,
-  neuralOSd orchestration, troubleshooting and cheat sheet.
+- [Plasma Product Guide (PDF, 20 pages)](Plasma_Product_Guide.pdf) — architecture,
+  detection, the frozen 18-probe menu, agent-native control plane, enterprise
+  platform, host assessment and the honest limits.
+- [Plasma Operations Guide (PDF, 17 pages)](Plasma_Operations_Guide.pdf) —
+  install and upgrade, daily operations, the frozen 18-probe menu, host
+  assessment, enterprise operations, fleet, response runbooks, backup and
+  air-gap, troubleshooting and verification.
 
-Both are built for the current release and published in the site root.
+Both are built for Plasma 2.4.0 and published in the site root.
 
 ## Why it's different
 

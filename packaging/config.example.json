@@ -1,6 +1,6 @@
 {
   "product": "Plasma",
-  "version": "0.5.0",
+  "version": "2.4.0",
   "instance": "C:\\ProgramData\\Plasma\\current",
   "events_path": "C:\\ProgramData\\Plasma\\data\\events.jsonl",
   "retention_days": 7,

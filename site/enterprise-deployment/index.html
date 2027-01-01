@@ -2865,15 +2865,15 @@ PKI.</p>
 <h2 id="3-install-plasma">3. Install Plasma<a class="headerlink" href="#3-install-plasma" title="Permanent link">&para;</a></h2>
 <h3 id="manual-install-pilot">Manual install (pilot)<a class="headerlink" href="#manual-install-pilot" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="c"># 1. Download the release assets and verify them</span>
-<span class="nb">Get-FileHash</span> <span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">25</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">-Algorithm</span> <span class="n">SHA256</span>
+<span class="nb">Get-FileHash</span> <span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">-Algorithm</span> <span class="n">SHA256</span>
 <span class="nb">Get-Content</span> <span class="p">.\</span><span class="n">SHA256SUMS</span>
-<span class="nb">Get-AuthenticodeSignature</span> <span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">25</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="p">|</span> <span class="nb">Format-List</span>
+<span class="nb">Get-AuthenticodeSignature</span> <span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="p">|</span> <span class="nb">Format-List</span>
 
 <span class="c"># 2. Dry-run the install plan</span>
-<span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">25</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">install</span> <span class="p">-</span><span class="n">-dry-run</span>
+<span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">install</span> <span class="p">-</span><span class="n">-dry-run</span>
 
 <span class="c"># 3. Install</span>
-<span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">25</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">install</span>
+<span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">install</span>
 
 <span class="c"># 4. Verify</span>
 <span class="n">plasma</span> <span class="p">-</span><span class="n">-version</span>
@@ -2882,7 +2882,7 @@ PKI.</p>
 <span class="n">plasma</span> <span class="n">whids</span> <span class="n">status</span>
 </code></pre></div>
 <p>The MSI equivalent:</p>
-<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">25</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span> <span class="p">/</span><span class="n">norestart</span> <span class="p">/</span><span class="n">l</span><span class="p">*</span><span class="n">v</span> <span class="n">C</span><span class="p">:\</span><span class="n">Windows</span><span class="p">\</span><span class="n">Temp</span><span class="p">\</span><span class="n">plasma-msi</span><span class="p">.</span><span class="n">log</span>
+<div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span> <span class="p">/</span><span class="n">norestart</span> <span class="p">/</span><span class="n">l</span><span class="p">*</span><span class="n">v</span> <span class="n">C</span><span class="p">:\</span><span class="n">Windows</span><span class="p">\</span><span class="n">Temp</span><span class="p">\</span><span class="n">plasma-msi</span><span class="p">.</span><span class="n">log</span>
 </code></pre></div>
 <p>The installer:</p>
 <ul>
@@ -2908,9 +2908,9 @@ use a user logon script: the install needs SYSTEM.</p>
 <li>After the pilot window, link the same GPO to the broad OU.</li>
 </ol>
 <p>Example startup script:</p>
-<div class="highlight"><pre><span></span><code><span class="nv">$src</span> <span class="p">=</span> <span class="s1">'\\dfs\software\plasma\plasma-1.25.0-windows-x64.msi'</span>
+<div class="highlight"><pre><span></span><code><span class="nv">$src</span> <span class="p">=</span> <span class="s1">'\\dfs\software\plasma\plasma-2.4.0-windows-x64.msi'</span>
 <span class="nv">$sum</span> <span class="p">=</span> <span class="s1">'\\dfs\software\plasma\SHA256SUMS'</span>
-<span class="nv">$expected</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Get-Content</span> <span class="nv">$sum</span> <span class="p">|</span> <span class="nb">Select-String</span> <span class="s1">'plasma-1.25.0-windows-x64.msi'</span><span class="p">).</span><span class="n">Line</span><span class="p">.</span><span class="n">Split</span><span class="p">()[</span><span class="n">0</span><span class="p">]</span>
+<span class="nv">$expected</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Get-Content</span> <span class="nv">$sum</span> <span class="p">|</span> <span class="nb">Select-String</span> <span class="s1">'plasma-2.4.0-windows-x64.msi'</span><span class="p">).</span><span class="n">Line</span><span class="p">.</span><span class="n">Split</span><span class="p">()[</span><span class="n">0</span><span class="p">]</span>
 <span class="nv">$actual</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Get-FileHash</span> <span class="nv">$src</span> <span class="n">-Algorithm</span> <span class="n">SHA256</span><span class="p">).</span><span class="n">Hash</span><span class="p">.</span><span class="n">ToLower</span><span class="p">()</span>
 <span class="k">if</span> <span class="p">(</span><span class="nv">$actual</span> <span class="o">-ne</span> <span class="nv">$expected</span><span class="p">.</span><span class="n">ToLower</span><span class="p">())</span> <span class="p">{</span> <span class="k">throw</span> <span class="s1">'Plasma MSI hash mismatch'</span> <span class="p">}</span>
 <span class="nb">Start-Process</span> <span class="n">msiexec</span><span class="p">.</span><span class="n">exe</span> <span class="n">-ArgumentList</span> <span class="s2">"/i </span><span class="se">`"</span><span class="s2">$src</span><span class="se">`"</span><span class="s2"> /qn /norestart"</span> <span class="n">-Wait</span>
@@ -2919,14 +2919,14 @@ use a user logon script: the install needs SYSTEM.</p>
 <ul>
 <li><strong>Detection method:</strong> file <code>C:\ProgramData\Plasma\bin\plasma.exe</code> exists
   and <code>plasma --version</code> returns the expected version.</li>
-<li><strong>Install command:</strong> <code>msiexec /i plasma-1.25.0-windows-x64.msi /qn /norestart</code></li>
+<li><strong>Install command:</strong> <code>msiexec /i plasma-2.4.0-windows-x64.msi /qn /norestart</code></li>
 <li><strong>Return codes:</strong> <code>0</code> and <code>3010</code> success; <code>1641</code> reboot initiated.</li>
 <li><strong>Requirement:</strong> 64-bit Windows, PowerShell 5.1, local administrator.</li>
 <li>Deploy to a pilot collection first; use the same ring tags as the GPO path.</li>
 </ul>
 <h3 id="minimal-mode">MINIMAL mode<a class="headerlink" href="#minimal-mode" title="Permanent link">&para;</a></h3>
 <p>Use MINIMAL only where Sysmon/WHIDS cannot be installed:</p>
-<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">1</span><span class="p">.</span><span class="n">25</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">install</span> <span class="p">-</span><span class="n">-skip-whids</span>
+<div class="highlight"><pre><span></span><code><span class="p">.\</span><span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">exe</span> <span class="n">install</span> <span class="p">-</span><span class="n">-skip-whids</span>
 </code></pre></div>
 <p>MINIMAL still provides identity events, the ETW tap, DTrace (where present),
 canaries, memory scanning and the investigation/case tools. It does not
@@ -2938,7 +2938,7 @@ will name the gap.</p>
 </code></pre></div>
 <p>A production-oriented example:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
-<span class="w">  </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1.25.0"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2.4.0"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"events_path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"C:\\ProgramData\\Plasma\\data\\events.jsonl"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"sensors"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nt">"whids"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"active"</span><span class="p">,</span><span class="w"> </span><span class="nt">"min_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1.7.0"</span><span class="p">},</span>

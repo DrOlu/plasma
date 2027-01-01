@@ -118,16 +118,16 @@ Enterprise AD deployment: [docs/enterprise-deployment.md](docs/enterprise-deploy
 pip install -e .[dev]
 
 # Build a bundle (add --engines <dir> to include platform engine binaries)
-plasma bundle build --out dist --version 0.1.0
+plasma bundle build --out dist --version 2.4.0
 
 # Verify integrity
-plasma manifest verify --dir dist/plasma-0.1.0
+plasma manifest verify --dir dist/plasma-2.4.0
 
 # Ask a question (needs an engine binary + weights)
-plasma ask --bundle dist/plasma-0.1.0 --prompt "show me the critical alerts"
+plasma ask --bundle dist/plasma-2.4.0 --prompt "show me the critical alerts"
 
 # Execute one probe directly
-plasma probe --bundle dist/plasma-0.1.0 --tool plasma_overview
+plasma probe --bundle dist/plasma-2.4.0 --tool plasma_overview
 
 # Artifact probes read saved state under --root
 plasma probe --tool plasma_itdr --root C:\ProgramData\Plasma
@@ -136,8 +136,8 @@ plasma probe --tool plasma_itdr --root C:\ProgramData\Plasma
 Windows install:
 
 ```powershell
-.\packaging\install.ps1 -Bundle .\dist\plasma-0.1.0 -DryRun     # plan only
-.\packaging\install.ps1 -Bundle .\dist\plasma-0.1.0             # install + flip current
+.\packaging\install.ps1 -Bundle .\dist\plasma-2.4.0 -DryRun     # plan only
+.\packaging\install.ps1 -Bundle .\dist\plasma-2.4.0             # install + flip current
 .\packaging\verify.ps1 -Bundle C:\ProgramData\Plasma\current -EventsPath C:\ProgramData\Plasma\data\events.jsonl
 ```
 
@@ -414,7 +414,7 @@ other sensor. Matching is deterministic (provider + event id +
 case-insensitive substring on a named field) via the manifest-verified
 `sensors/plasma-tap-rules.json` — never model judgment.
 
-## Fleet — one desk, many computers (v0.8.0)
+## Fleet — one desk, many computers
 
 Desk-side cross-host correlation. Endpoints need nothing new: their
 normalized `events.jsonl` stores are already small and schema-identical,
@@ -492,10 +492,10 @@ embedded SHA256 manifest; `plasma install` stages the instance, writes config,
 installs WHIDS, and flips a `current` junction.
 
 ```powershell
-.\plasma-0.3.0-windows-x64.exe status --events C:\ProgramData\Plasma\data\events.jsonl
-.\plasma-0.3.0-windows-x64.exe ask --prompt "critical alerts"
-.\plasma-0.3.0-windows-x64.exe install --dry-run
-.\plasma-0.3.0-windows-x64.exe install
+.\plasma-2.4.0-windows-x64.exe status --events C:\ProgramData\Plasma\data\events.jsonl
+.\plasma-2.4.0-windows-x64.exe ask --prompt "critical alerts"
+.\plasma-2.4.0-windows-x64.exe install --dry-run
+.\plasma-2.4.0-windows-x64.exe install
 ```
 
 ## CI

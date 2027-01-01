@@ -273,7 +273,7 @@ fixtures and reports ATT&CK coverage.
 - Live response is dry-run first and cross-platform for file evidence; some
   host persistence/device actions are Windows-specific.
 
-## 2.1.0 upgrades
+## 2.1.0+ upgrades
 
 ### Real OIDC login and SCIM 2.0 endpoints
 
@@ -307,12 +307,12 @@ Reads `ps -eo pid=,ppid=,user=,comm=,args=` on Linux/macOS, emits only newly see
 ### Kubernetes production manifests
 
 ```powershell
-plasma enterprise k8s --action manifests --out k8s/ --value plasma:2.1.0 --extra '{"allowed_registries":["registry.example.com"]}'
+plasma enterprise k8s --action manifests --out k8s/ --value plasma:2.4.0 --extra '{"allowed_registries":["registry.example.com"]}'
 ```
 
 Renders namespace, hardened Deployment (non-root, read-only root, dropped capabilities, probes), Service, ServiceAccount, ConfigMap policy and a Fail-closed ValidatingWebhookConfiguration. Replace `REPLACE_WITH_BASE64_CA` after cert-manager/CA injection.
 
-## 2.3.0: ITDR, exposure, HA, SOAR and ecosystem
+## ITDR, exposure, HA, SOAR and ecosystem (2.3.0+)
 
 The 2.3.0 enterprise additions extend the same lake-less model:
 

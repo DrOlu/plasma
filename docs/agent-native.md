@@ -203,7 +203,7 @@ Register it with Claude Code (bin name varies by release):
 {
   "mcpServers": {
     "plasma": {
-      "command": "C:\\ProgramData\\Plasma\\bin\\plasma-1.5.0-windows-x64.exe",
+      "command": "C:\\ProgramData\\Plasma\\bin\\plasma-2.4.0-windows-x64.exe",
       "args": ["mcp", "serve", "--root", "C:\\ProgramData\\Plasma"]
     }
   }

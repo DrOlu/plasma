@@ -1289,12 +1289,12 @@
   <a href="#210-upgrades" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2.1.0 upgrades
+        2.1.0+ upgrades
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="2.1.0 upgrades">
+    <nav class="md-nav" aria-label="2.1.0+ upgrades">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1358,10 +1358,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#230-itdr-exposure-ha-soar-and-ecosystem" class="md-nav__link">
+  <a href="#itdr-exposure-ha-soar-and-ecosystem-230" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2.3.0: ITDR, exposure, HA, SOAR and ecosystem
+        ITDR, exposure, HA, SOAR and ecosystem (2.3.0+)
       
     </span>
   </a>
@@ -2456,12 +2456,12 @@
   <a href="#210-upgrades" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2.1.0 upgrades
+        2.1.0+ upgrades
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="2.1.0 upgrades">
+    <nav class="md-nav" aria-label="2.1.0+ upgrades">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -2525,10 +2525,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#230-itdr-exposure-ha-soar-and-ecosystem" class="md-nav__link">
+  <a href="#itdr-exposure-ha-soar-and-ecosystem-230" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2.3.0: ITDR, exposure, HA, SOAR and ecosystem
+        ITDR, exposure, HA, SOAR and ecosystem (2.3.0+)
       
     </span>
   </a>
@@ -2806,7 +2806,7 @@ fixtures and reports ATT&amp;CK coverage.</p>
 <li>Live response is dry-run first and cross-platform for file evidence; some
   host persistence/device actions are Windows-specific.</li>
 </ul>
-<h2 id="210-upgrades">2.1.0 upgrades<a class="headerlink" href="#210-upgrades" title="Permanent link">&para;</a></h2>
+<h2 id="210-upgrades">2.1.0+ upgrades<a class="headerlink" href="#210-upgrades" title="Permanent link">&para;</a></h2>
 <h3 id="real-oidc-login-and-scim-20-endpoints">Real OIDC login and SCIM 2.0 endpoints<a class="headerlink" href="#real-oidc-login-and-scim-20-endpoints" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">rbac</span> <span class="p">-</span><span class="n">-action</span> <span class="n">sso-set</span> <span class="p">-</span><span class="n">-name</span> <span class="n">oidc</span> <span class="p">-</span><span class="n">-value</span> <span class="n">https</span><span class="p">://</span><span class="n">idp</span><span class="p">.</span><span class="n">example</span> <span class="p">-</span><span class="n">-target</span> <span class="n">plasma-web</span> <span class="p">-</span><span class="n">-extra</span> <span class="s1">'{"client_secret_env":"PLASMA_OIDC_SECRET","redirect_uri":"https://console.example/sso/callback","group_roles":{"soc-admins":["admin"]},"default_role":"viewer"}'</span>
 <span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">rbac</span> <span class="p">-</span><span class="n">-action</span> <span class="n">scim-token</span>
@@ -2827,10 +2827,10 @@ fixtures and reports ATT&amp;CK coverage.</p>
 </code></pre></div>
 <p>Reads <code>ps -eo pid=,ppid=,user=,comm=,args=</code> on Linux/macOS, emits only newly seen process rows and flags suspicious command patterns. Run it from a systemd timer or launchd job. It is user-mode and complements (does not replace) auditd/unified-log ingestion.</p>
 <h3 id="kubernetes-production-manifests">Kubernetes production manifests<a class="headerlink" href="#kubernetes-production-manifests" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">k8s</span> <span class="p">-</span><span class="n">-action</span> <span class="n">manifests</span> <span class="p">-</span><span class="n">-out</span> <span class="n">k8s</span><span class="p">/</span> <span class="p">-</span><span class="n">-value</span> <span class="n">plasma</span><span class="p">:</span><span class="n">2</span><span class="p">.</span><span class="n">1</span><span class="p">.</span><span class="n">0</span> <span class="p">-</span><span class="n">-extra</span> <span class="s1">'{"allowed_registries":["registry.example.com"]}'</span>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">k8s</span> <span class="p">-</span><span class="n">-action</span> <span class="n">manifests</span> <span class="p">-</span><span class="n">-out</span> <span class="n">k8s</span><span class="p">/</span> <span class="p">-</span><span class="n">-value</span> <span class="n">plasma</span><span class="p">:</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0</span> <span class="p">-</span><span class="n">-extra</span> <span class="s1">'{"allowed_registries":["registry.example.com"]}'</span>
 </code></pre></div>
 <p>Renders namespace, hardened Deployment (non-root, read-only root, dropped capabilities, probes), Service, ServiceAccount, ConfigMap policy and a Fail-closed ValidatingWebhookConfiguration. Replace <code>REPLACE_WITH_BASE64_CA</code> after cert-manager/CA injection.</p>
-<h2 id="230-itdr-exposure-ha-soar-and-ecosystem">2.3.0: ITDR, exposure, HA, SOAR and ecosystem<a class="headerlink" href="#230-itdr-exposure-ha-soar-and-ecosystem" title="Permanent link">&para;</a></h2>
+<h2 id="itdr-exposure-ha-soar-and-ecosystem-230">ITDR, exposure, HA, SOAR and ecosystem (2.3.0+)<a class="headerlink" href="#itdr-exposure-ha-soar-and-ecosystem-230" title="Permanent link">&para;</a></h2>
 <p>The 2.3.0 enterprise additions extend the same lake-less model:</p>
 <ul>
 <li><code>plasma enterprise itdr</code> builds a bounded identity graph from offline exports, finds privileged paths and MFA/stale/service-account risks, emits approval-gated response plans and seals/signs reports.</li>

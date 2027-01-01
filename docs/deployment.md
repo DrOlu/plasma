@@ -18,19 +18,19 @@ previous release.
 ## Silent install
 
 ```powershell
-msiexec /i plasma-1.4.0-windows-x64.msi /qn
+msiexec /i plasma-2.4.0-windows-x64.msi /qn
 ```
 
 Custom data root (e.g. a larger volume):
 
 ```powershell
-msiexec /i plasma-1.4.0-windows-x64.msi /qn PLASMA_ROOT="D:\Plasma"
+msiexec /i plasma-2.4.0-windows-x64.msi /qn PLASMA_ROOT="D:\Plasma"
 ```
 
 Diagnostic log:
 
 ```powershell
-msiexec /i plasma-1.4.0-windows-x64.msi /qn /l*v C:\Windows\Temp\plasma-msi.log
+msiexec /i plasma-2.4.0-windows-x64.msi /qn /l*v C:\Windows\Temp\plasma-msi.log
 ```
 
 Requirements: Windows x64, local administrator, ~200 MB disk. Internet is
@@ -40,7 +40,7 @@ it the node installs in MINIMAL mode (identity + ETW tap).
 ## Group Policy deployment
 
 1. Put the MSI on a share the computer accounts can read, e.g.
-   `\\fileserver\software\plasma\plasma-1.4.0-windows-x64.msi`.
+   `\\fileserver\software\plasma\plasma-2.4.0-windows-x64.msi`.
 2. Group Policy Management → create/edit a GPO for the target OU →
    **Computer Configuration → Policies → Software Settings → Software
    installation**.
