@@ -453,3 +453,158 @@ def status(root) -> dict:
     return {"ok": True, "policy": policy,
             "enforce": policy.get("enforce"),
             "admission_ready": True}
+
+def manifests(policy: dict | None = None, image: str = "plasma:2.1.0",
+              namespace: str = "plasma-system") -> dict:
+    """Render production Kubernetes manifests for the admission webhook."""
+    policy = {**default_policy(), **(policy or {})}
+    policy_json = json.dumps(policy, indent=2, sort_keys=True)
+    deployment = f"""apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plasma-admission
+  namespace: {namespace}
+  labels: {{app: plasma-admission}}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {{app: plasma-admission}}
+  template:
+    metadata:
+      labels: {{app: plasma-admission}}
+    spec:
+      serviceAccountName: plasma-admission
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {{type: RuntimeDefault}}
+      containers:
+        - name: admission
+          image: {image}
+          imagePullPolicy: IfNotPresent
+          args:
+            - enterprise
+            - k8s
+            - --action
+            - serve
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8443"
+            - --root
+            - /var/lib/plasma
+            - --cert
+            - /tls/tls.crt
+            - --tls-key
+            - /tls/tls.key
+          ports:
+            - containerPort: 8443
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/plasma
+          resources:
+            requests: {{cpu: 100m, memory: 128Mi}}
+            limits: {{cpu: 500m, memory: 256Mi}}
+          livenessProbe:
+            httpGet: {{path: /healthz, port: 8443, scheme: HTTPS}}
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet: {{path: /healthz, port: 8443, scheme: HTTPS}}
+            initialDelaySeconds: 5
+      volumes:
+        - name: tls
+          secret:
+            secretName: plasma-admission-tls
+        - name: state
+          emptyDir: {{}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plasma-admission
+  namespace: {namespace}
+spec:
+  selector: {{app: plasma-admission}}
+  ports:
+    - port: 443
+      targetPort: 8443
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plasma-admission
+  namespace: {namespace}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: plasma-k8s-policy
+  namespace: {namespace}
+data:
+  policy.json: |
+{chr(10).join("    " + line for line in policy_json.splitlines())}
+"""
+    webhook = f"""apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: plasma-admission
+webhooks:
+  - name: pods.plasma.example
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: plasma-admission
+        namespace: {namespace}
+        path: /validate
+        port: 443
+      caBundle: REPLACE_WITH_BASE64_CA
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+        scope: Namespaced
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kube-system", "kube-public"]
+"""
+    return {"namespace.yaml": f"""apiVersion: v1
+kind: Namespace
+metadata:
+  name: {namespace}
+""", "deployment.yaml": deployment, "webhook.yaml": webhook,
+            "kustomization.yaml": """resources:
+  - namespace.yaml
+  - deployment.yaml
+  - webhook.yaml
+"""}
+
+
+def write_manifests(out_dir, policy: dict | None = None,
+                    image: str = "plasma:2.1.0",
+                    namespace: str = "plasma-system") -> dict:
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    files = manifests(policy, image=image, namespace=namespace)
+    written = []
+    for name, body in files.items():
+        target = out / name
+        target.write_text(body, encoding="utf-8")
+        written.append(str(target))
+    return {"ok": True, "directory": str(out), "files": written}
+

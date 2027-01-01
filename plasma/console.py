@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import ssl
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from . import __version__, agentstate, rbac
+from . import __version__, agentstate, oidc, rbac
 
 COOKIE = "plasma_session"
 MAX_BODY = 256 * 1024
@@ -115,7 +118,21 @@ load();
 </script></body></html>"""
 
 
-def make_handler(root):
+def _redirect(handler, location: str, cookie: str | None = None):
+    handler.send_response(302)
+    handler.send_header("Location", location)
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    if cookie:
+        handler.send_header("Set-Cookie",
+                            f"{COOKIE}={cookie}; HttpOnly; SameSite=Lax; Path=/")
+    handler.end_headers()
+
+
+def make_handler(root, oidc_transport=None, oidc_metadata=None):
+    pending = {}
+    pending_lock = threading.Lock()
+
     class Handler(BaseHTTPRequestHandler):
         server_version = f"PlasmaConsole/{__version__}"
 
@@ -184,7 +201,115 @@ def make_handler(root):
             if parsed.path == "/api/sso":
                 _json_response(self, 200, rbac.sso_status(root))
                 return
+            if parsed.path == "/sso/login":
+                self._sso_login()
+                return
+            if parsed.path == "/sso/callback":
+                self._sso_callback(parsed)
+                return
+            if parsed.path in ("/scim/v2/Users", "/scim/v2/Users/"):
+                if not self._scim_auth():
+                    return
+                users = rbac.list_users(root).get("users") or []
+                resources = []
+                for user in users:
+                    resources.append({
+                        "id": user["id"], "userName": user["name"],
+                        "name": {"formatted": user["name"]},
+                        "emails": ([{"value": user["email"], "primary": True}]
+                                   if user.get("email") else []),
+                        "active": not user.get("disabled"),
+                        "roles": user.get("roles") or [],
+                    })
+                _json_response(self, 200, {
+                    "schemas": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
+                    "totalResults": len(resources),
+                    "startIndex": 1, "itemsPerPage": len(resources),
+                    "Resources": resources})
+                return
             _json_response(self, 404, {"ok": False, "error": "not found"})
+
+        def _scim_auth(self):
+            auth = self.headers.get("Authorization") or ""
+            token = auth.split(" ", 1)[1].strip() if auth.lower().startswith(
+                "bearer ") else None
+            if not rbac.scim_authorized(root, token):
+                _json_response(self, 401, {"ok": False,
+                                           "error": "invalid SCIM token"})
+                return False
+            return True
+
+        def _sso_login(self):
+            config = rbac.sso_config(root)
+            if not config.get("enabled") or config.get("provider") != "oidc":
+                _json_response(self, 400, {"ok": False,
+                                           "error": "OIDC SSO is not enabled"})
+                return
+            try:
+                metadata = oidc_metadata or oidc.discover(
+                    config["issuer"], config["metadata_url"] or None,
+                    transport=oidc_transport)
+                state = oidc._b64url(os.urandom(24))
+                nonce = oidc._b64url(os.urandom(24))
+                verifier, _challenge = oidc.pkce_pair()
+                redirect = config["redirect_uri"]
+                if not redirect:
+                    host = self.headers.get("Host") or "127.0.0.1"
+                    scheme = "https" if config.get("redirect_uri", "").startswith(
+                        "https") else "http"
+                    redirect = f"{scheme}://{host}/sso/callback"
+                url = oidc.authorization_url(
+                    metadata, config["client_id"], redirect, state, nonce,
+                    verifier, scope=config.get("scopes") or
+                    "openid email profile")
+                with pending_lock:
+                    pending[state] = {"verifier": verifier, "nonce": nonce,
+                                      "redirect": redirect,
+                                      "created": time.time()}
+                    for key in list(pending):
+                        if time.time() - pending[key]["created"] > 600:
+                            pending.pop(key, None)
+                _redirect(self, url)
+            except Exception as exc:  # noqa: BLE001
+                _json_response(self, 400, {"ok": False,
+                                           "error": str(exc)[:300]})
+
+        def _sso_callback(self, parsed):
+            params = parse_qs(parsed.query)
+            state = (params.get("state") or [""])[0]
+            code = (params.get("code") or [""])[0]
+            with pending_lock:
+                record = pending.pop(state, None)
+            if not record or not code:
+                _json_response(self, 400, {"ok": False,
+                                           "error": "invalid SSO state"})
+                return
+            config = rbac.sso_config(root)
+            try:
+                metadata = oidc_metadata or oidc.discover(
+                    config["issuer"], config["metadata_url"] or None,
+                    transport=oidc_transport)
+                secret_env = config.get("client_secret_env") or ""
+                secret = os.environ.get(secret_env) if secret_env else None
+                tokens = oidc.exchange_code(
+                    metadata, config["client_id"], code, record["redirect"],
+                    record["verifier"], client_secret=secret,
+                    transport=oidc_transport)
+                claims = oidc.verify_id_token(
+                    tokens["id_token"], metadata, transport=oidc_transport,
+                    nonce=record["nonce"], client_id=config["client_id"],
+                    issuer=config["issuer"])
+                identity = oidc.claims_to_identity(
+                    claims, config.get("group_roles"),
+                    [config.get("default_role") or "viewer"])
+                user = rbac.provision_sso_user(
+                    root, identity["email"], identity["name"],
+                    identity["roles"])
+                session = rbac.issue_session(root, user["user_id"])
+                _redirect(self, "/", cookie=session["session"])
+            except Exception as exc:  # noqa: BLE001
+                _json_response(self, 401, {"ok": False,
+                                           "error": str(exc)[:300]})
 
         def do_POST(self):
             parsed = urlparse(self.path)
@@ -196,6 +321,21 @@ def make_handler(root):
                 body = json.loads(self.rfile.read(length) or b"{}")
             except json.JSONDecodeError:
                 _json_response(self, 400, {"ok": False, "error": "bad JSON"})
+                return
+            if parsed.path in ("/scim/v2/Users", "/scim/v2/Users/"):
+                if not self._scim_auth():
+                    return
+                if isinstance(body, dict):
+                    payload = [body]
+                elif isinstance(body, list):
+                    payload = body
+                else:
+                    payload = []
+                result = rbac.scim_sync(root, payload)
+                _json_response(self, 201, {"ok": result.get("ok"),
+                                           "created": result.get("created"),
+                                           "updated": result.get("updated"),
+                                           "skipped": result.get("skipped")})
                 return
             if parsed.path == "/api/login":
                 result = rbac.login(root, str(body.get("token") or ""))
@@ -253,8 +393,12 @@ def make_handler(root):
 
 
 def make_server(root, host: str = "127.0.0.1", port: int = 8443,
-                cert: str | None = None, key: str | None = None):
-    server = ThreadingHTTPServer((host, int(port)), make_handler(root))
+                cert: str | None = None, key: str | None = None,
+                oidc_transport=None, oidc_metadata=None):
+    server = ThreadingHTTPServer(
+        (host, int(port)),
+        make_handler(root, oidc_transport=oidc_transport,
+                     oidc_metadata=oidc_metadata))
     if cert and key:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
@@ -263,8 +407,11 @@ def make_server(root, host: str = "127.0.0.1", port: int = 8443,
 
 
 def serve(root, host: str = "127.0.0.1", port: int = 8443,
-          cert: str | None = None, key: str | None = None) -> None:
-    server = make_server(root, host, port, cert, key)
+          cert: str | None = None, key: str | None = None,
+          oidc_transport=None, oidc_metadata=None) -> None:
+    server = make_server(root, host, port, cert, key,
+                         oidc_transport=oidc_transport,
+                         oidc_metadata=oidc_metadata)
     try:
         server.serve_forever()
     finally:

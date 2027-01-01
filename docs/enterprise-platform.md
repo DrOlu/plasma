@@ -272,3 +272,42 @@ fixtures and reports ATT&CK coverage.
   policy engine for every Kubernetes resource.
 - Live response is dry-run first and cross-platform for file evidence; some
   host persistence/device actions are Windows-specific.
+
+## 2.1.0 upgrades
+
+### Real OIDC login and SCIM 2.0 endpoints
+
+```powershell
+plasma enterprise rbac --action sso-set --name oidc --value https://idp.example --target plasma-web --extra '{"client_secret_env":"PLASMA_OIDC_SECRET","redirect_uri":"https://console.example/sso/callback","group_roles":{"soc-admins":["admin"]},"default_role":"viewer"}'
+plasma enterprise rbac --action scim-token
+```
+
+- `GET /sso/login` performs discovery, generates PKCE and state/nonce, and redirects to the IdP authorization endpoint.
+- `GET /sso/callback` exchanges the code, verifies the RS256/384/512 ID token against the JWKS (issuer, audience, expiry, nonce), maps groups to roles and issues a console session.
+- `GET /sso/callback` uses the client secret from the named environment variable; no secret is stored in `rbac.json`.
+- `GET|POST /scim/v2/Users` requires `Authorization: Bearer <scim token>` and upserts users.
+
+### Fleet worker leases
+
+Jobs carry `lease_owner`, `heartbeat_at` and `lease_expires_at`. A crashed worker's running job is reclaimed after lease expiry; `fleetjob --action heartbeat --name JOB --value WORKER` extends a lease. Claims remain atomic under a lock.
+
+### Connector retry spool
+
+Failed deliveries are appended to a bounded spool. `connector --action spool` lists it; `connector --action flush` retries due items with exponential backoff. Successful deliveries are removed.
+
+### Linux/macOS process snapshot collector
+
+```powershell
+plasma enterprise platform --action collect --apply --events events.jsonl
+plasma enterprise platform --action snapshot
+```
+
+Reads `ps -eo pid=,ppid=,user=,comm=,args=` on Linux/macOS, emits only newly seen process rows and flags suspicious command patterns. Run it from a systemd timer or launchd job. It is user-mode and complements (does not replace) auditd/unified-log ingestion.
+
+### Kubernetes production manifests
+
+```powershell
+plasma enterprise k8s --action manifests --out k8s/ --value plasma:2.1.0 --extra '{"allowed_registries":["registry.example.com"]}'
+```
+
+Renders namespace, hardened Deployment (non-root, read-only root, dropped capabilities, probes), Service, ServiceAccount, ConfigMap policy and a Fail-closed ValidatingWebhookConfiguration. Replace `REPLACE_WITH_BASE64_CA` after cert-manager/CA injection.

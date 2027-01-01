@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 — 2027-01-01
+
+- **Real identity flows.** OIDC authorization-code flow with PKCE, discovery, token exchange and RS256/384/512 JWKS ID-token verification (issuer/audience/expiry/nonce); console `/sso/login` and `/sso/callback` with group→role mapping via environment-named client secret. SCIM 2.0 `/scim/v2/Users` GET/POST with bearer token.
+- **High-availability fleet jobs.** Worker leases (`lease_owner`, `heartbeat_at`, `lease_expires_at`), automatic reclaim of jobs from expired leases, and `heartbeat` action. Claims remain atomic.
+- **Connector outbox.** Failed deliveries are spooled (bounded) and retried with exponential backoff via `connector --action spool|flush`.
+- **User-mode Linux/macOS collector.** Process snapshot from `ps` with stateful new-process diffing and suspicious-command findings; `platform --action snapshot|collect`.
+- **Kubernetes production manifests.** `k8s --action manifests` renders hardened Deployment, Service, ServiceAccount, policy ConfigMap and fail-closed ValidatingWebhookConfiguration.
+- **Tests.** Added OIDC/JWKS/SCIM integration tests (mock IdP) and HA lease, spool, native parser and manifest tests. Full suite: 1384 collected, 1363 passed, 21 skipped; ruff clean; bandit 0 medium/high.
 ## 2.0.0 — 2027-01-01
 
 - **General and security code review across the enterprise platform.**

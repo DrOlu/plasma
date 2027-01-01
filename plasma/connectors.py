@@ -22,6 +22,8 @@ from . import agentstate, edgeapi
 CONFIG_FILE = "connectors.json"
 STATE_FILE = "connectors-state.json"
 JOURNAL_FILE = "connectors-journal.jsonl"
+SPOOL_FILE = "connectors-spool.json"
+MAX_SPOOL = 500
 MAX_JOURNAL = 1000
 
 TYPES = {
@@ -311,8 +313,102 @@ def _default_transport(method, url, headers, body, timeout=15):
         return resp.status, resp.read(8192).decode("utf-8", "replace")
 
 
+def _spool_path(root):
+    return agentstate.base(root) / SPOOL_FILE
+
+
+def _spool_load(root) -> list[dict]:
+    doc = agentstate.read_json(_spool_path(root), None)
+    if isinstance(doc, dict) and isinstance(doc.get("items"), list):
+        return [item for item in doc["items"] if isinstance(item, dict)]
+    return []
+
+
+def _spool_save(root, items: list[dict]) -> None:
+    agentstate.write_json(_spool_path(root),
+                          {"schema": 1, "items": items[-MAX_SPOOL:]})
+
+
+def _spool_add(root, connector_name: str, finding: dict,
+               error: str) -> None:
+    path = _spool_path(root)
+    try:
+        with agentstate.lock(path.parent / ".connectors-spool.lock",
+                             timeout=5, stale=60):
+            items = _spool_load(root)
+            items.append({
+                "connector": connector_name, "finding": finding,
+                "attempts": 1, "last_error": str(error)[:200],
+                "next_attempt_at": _now(),
+            })
+            _spool_save(root, items)
+    except (OSError, TimeoutError):
+        pass
+
+
+def spool_status(root) -> dict:
+    items = _spool_load(root)
+    return {"ok": True, "count": len(items),
+            "items": [{"connector": item.get("connector"),
+                       "attempts": item.get("attempts"),
+                       "last_error": item.get("last_error")}
+                      for item in items[:50]]}
+
+
+def flush(root, connector_name: str | None = None, limit: int = 20,
+          transport=None) -> dict:
+    """Retry due spooled deliveries; successful items are removed."""
+    path = _spool_path(root)
+    with agentstate.lock(path.parent / ".connectors-spool.lock",
+                         timeout=10, stale=60):
+        items = _spool_load(root)
+        now = time.time()
+        due = []
+        for item in items:
+            if connector_name and item.get("connector") != connector_name:
+                due.append(item)
+                continue
+            try:
+                stamp = time.mktime(time.strptime(
+                    str(item.get("next_attempt_at") or _now()),
+                    "%Y-%m-%dT%H:%M:%SZ"))
+            except (ValueError, OverflowError):
+                stamp = 0
+            if stamp <= now:
+                due.append(item)
+            else:
+                item["_due"] = False
+                due.append(item)
+    # Deliver outside the lock to avoid holding it over network calls.
+    remaining = []
+    sent = failed = 0
+    now = time.time()
+    for item in due:
+        if item.pop("_due", True) is False:
+            remaining.append(item)
+            continue
+        result = send(root, str(item.get("connector") or ""),
+                      item.get("finding") or {}, apply=True,
+                      transport=transport, _spool=False)
+        if result.get("ok"):
+            sent += 1
+        else:
+            failed += 1
+            item["attempts"] = int(item.get("attempts") or 0) + 1
+            item["last_error"] = str(result.get("error") or "send failed")[:200]
+            delay = min(300, 30 * (2 ** max(0, item["attempts"] - 2)))
+            item["next_attempt_at"] = _now(now + delay)
+            remaining.append(item)
+    with agentstate.lock(path.parent / ".connectors-spool.lock",
+                         timeout=10, stale=60):
+        _spool_save(root, remaining)
+    return {"ok": failed == 0, "sent": sent, "failed": failed,
+            "remaining": len(remaining)}
+
+
 def send(root, connector_name: str, finding: dict, apply: bool = False,
-         transport=None, secrets: list[str] | None = None) -> dict:
+         transport=None, secrets: list[str] | None = None,
+         _spool: bool = True) -> dict:
     doc = load_config(root)
     connector = next((c for c in doc["connectors"]
                       if isinstance(c, dict) and c.get("name") == connector_name),
@@ -344,7 +440,10 @@ def send(root, connector_name: str, finding: dict, apply: bool = False,
         result = transport("POST", rendered["url"], headers, rendered["body"],
                            15)
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": _scrub(str(exc)[:300], secrets),
+        error = _scrub(str(exc)[:300], secrets)
+        if _spool:
+            _spool_add(root, connector_name, finding, error)
+        return {"ok": False, "error": error,
                 "connector": connector_name}
     elapsed = round((time.time() - started) * 1000, 1)
     if isinstance(result, (tuple, list)) and len(result) == 2:
@@ -352,6 +451,9 @@ def send(root, connector_name: str, finding: dict, apply: bool = False,
         result = {"status": result[0], "body": result[1]}
     else:
         ok = bool(result.get("ok", True)) if isinstance(result, dict) else True
+    if not ok and _spool:
+        _spool_add(root, connector_name, finding,
+                   str(result)[:200] if isinstance(result, dict) else "send failed")
     row = {"ts": _now(), "connector": connector_name, "type": ctype,
            "ok": ok, "elapsed_ms": elapsed}
     state = agentstate.read_json(agentstate.base(root) / STATE_FILE, {}) or {}

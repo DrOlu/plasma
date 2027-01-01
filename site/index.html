@@ -525,6 +525,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 2.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-200" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2910,6 +2921,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whats-new-in-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's new in 2.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#whats-new-in-200" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3788,21 +3810,21 @@
 
 
 <div class="raft-hero" markdown="0">
-<p class="raft-eyebrow">Windows EDR &middot; v2.0.0</p>
+<p class="raft-eyebrow">Windows EDR &middot; v2.1.0</p>
 <h1>No log lake.<br>No cloud.<br>No blind trust.</h1>
 <p class="raft-lede">Plasma keeps the telemetry on the box, answers questions with a
 121M on-device model, and makes every response named, journaled, and reversible.
 The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 <div class="raft-actions">
 <a class="raft-btn primary" href="getting-started/">Get started</a>
-<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.0.0</a>
+<a class="raft-btn" href="https://github.com/DrOlu/plasma/releases/latest">Download v2.1.0</a>
 <a class="raft-btn" href="agent-native/">Agent-native operation</a>
 </div>
 <div class="raft-badges">
 <span class="raft-badge">94.6% rollup coverage</span>
 <span class="raft-badge">13 reversible actions</span>
 <span class="raft-badge">25 baseline rules</span>
-<span class="raft-badge">1377 tests</span>
+<span class="raft-badge">1384 tests</span>
 <span class="raft-badge">Signed MSI + SHA256SUMS</span>
 </div>
 </div>
@@ -3859,9 +3881,9 @@ validation, operations and troubleshooting.</p>
 <h2 id="pdf-guides">PDF guides<a class="headerlink" href="#pdf-guides" title="Permanent link">&para;</a></h2>
 <p>The same material as printable, offline documents:</p>
 <ul>
-<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 45 pages)</a> — architecture,
+<li><a href="Plasma_Product_Guide.pdf">Plasma Product Guide (PDF, 46 pages)</a> — architecture,
   detection, coverage, prevention, response, neuralOSd orchestration and the honest limits.</li>
-<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 35 pages)</a> —
+<li><a href="Plasma_Operations_Guide.pdf">Plasma Operations Guide (PDF, 36 pages)</a> —
   install, configuration, daily operations, prevention runbook, fleet,
   neuralOSd orchestration, troubleshooting and cheat sheet.</li>
 </ul>
@@ -4034,6 +4056,11 @@ write <code>events.jsonl</code> directly and never get a shell.</p>
 Outbound adapters push bounded batches: <code>plasma export webhook|syslog</code>.
 See <a href="plugin-api/">Plugins</a> for the manifest, protocol, lifecycle, security
 model and schemas.</p>
+<h2 id="whats-new-in-210">What's new in 2.1.0<a class="headerlink" href="#whats-new-in-210" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Identity and HA hardening.</strong> Real OIDC authorization-code + PKCE login with JWKS verification, SCIM 2.0 Users endpoints, fleet worker leases/heartbeats/reclaim, connector retry spool, Linux/macOS process snapshot collector and hardened Kubernetes manifests.</li>
+<li><strong>Tests.</strong> 1384 collected, 1363 passed, 21 skipped; ruff clean; bandit 0 medium/high.</li>
+</ul>
 <h2 id="whats-new-in-200">What's new in 2.0.0<a class="headerlink" href="#whats-new-in-200" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Code and security review.</strong> Four more implicit state machines (<code>fleet_job</code>, <code>quarantine_item</code>, <code>policy_bundle</code>, <code>worm_chain</code>), atomic fleet-job claims, policy rollback restoring config snapshots, fail-closed USB policy apply, bounded evidence reads, legal-hold-aware retention, diagnostics secret redaction, console security headers, safer Kubernetes defaults and input edge-case fixes.</li>

@@ -100,10 +100,17 @@ def rbac_action(args):
     if action == "sso-status":
         return rbac.sso_status(root)
     if action == "sso-set":
-        return rbac.configure_sso(root, args.name or "oidc",
-                                  args.value or "", args.target or "",
-                                  args.url or "",
-                                  enabled=True)
+        extra = _json_arg(args.extra, {}) or {}
+        return rbac.configure_sso(
+            root, args.name or "oidc", args.value or "", args.target or "",
+            args.url or "", enabled=True,
+            client_secret_env=extra.get("client_secret_env", ""),
+            group_roles=extra.get("group_roles"),
+            default_role=extra.get("default_role", "viewer"),
+            redirect_uri=extra.get("redirect_uri", ""),
+            scopes=extra.get("scopes", "openid email profile"))
+    if action == "scim-token":
+        return rbac.set_scim_token(root)
     if action == "scim":
         data = _json_arg(Path(args.path[0]).read_text(encoding="utf-8-sig")) \
             if args.path else _json_arg(args.extra, [])
@@ -213,6 +220,11 @@ def connector_action(args):
             if args.path else _json_arg(args.extra, {})
         return connectors.send(root, args.name or "", finding,
                                apply=bool(args.apply))
+    if action == "spool":
+        return connectors.spool_status(root)
+    if action == "flush":
+        return connectors.flush(root, connector_name=args.name or None,
+                                limit=int(args.limit))
     if action == "export":
         raw = Path(args.path[0]).read_text(encoding="utf-8-sig") if args.path \
             else ""
@@ -271,6 +283,10 @@ def fleetjob_action(args):
         return fleetjobs.run_until_empty(
             root, max_jobs=int(args.limit),
             tags=args.tags.split(",") if args.tags else None)
+    if action == "heartbeat":
+        return fleetjobs.heartbeat(root, args.name or args.target or "",
+                                   args.value or "worker",
+                                   seconds=int(args.timeout))
     if action == "stats":
         return fleetjobs.stats(root)
     return {"ok": False, "error": f"unknown fleetjob action: {action}"}
@@ -439,6 +455,13 @@ def k8s_action(args):
     paths = args.path or []
     if action == "policy-show":
         return {"ok": True, "policy": k8s.load_policy(root)}
+    if action == "manifests":
+        if not args.out:
+            return {"ok": False, "error": "pass --out DIR"}
+        policy = {**k8s.load_policy(root), **(_json_arg(args.extra, {}) or {})}
+        return k8s.write_manifests(args.out, policy,
+                                   image=args.value or "plasma:2.1.0",
+                                   namespace=args.name or "plasma-system")
     if action == "policy-set":
         doc = _json_arg(args.extra, {})
         current = k8s.load_policy(root)
@@ -550,6 +573,17 @@ def platform_action(args):
             encoding="utf-8", errors="replace")
         return platforms.parse_text(args.name or "linux", text,
                                     host=args.target or None)
+    if action == "snapshot":
+        from . import native
+        return native.collect_processes()
+    if action == "collect":
+        from . import native
+        return native.collect(root,
+                              events_path=args.events if args.events and
+                              args.events != "C:\\ProgramData\\Plasma\\data\\events.jsonl"
+                              else None,
+                              apply=bool(args.apply),
+                              host=args.target or None)
     if action == "ingest":
         return platforms.ingest_file(root, args.name or "linux",
                                      paths[0] if paths else args.value,

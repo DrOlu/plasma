@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -48,6 +49,10 @@ def _parse(value) -> float | None:
                                       ).timestamp()
     except ValueError:
         return None
+
+
+def _owner() -> str:
+    return f"{socket.gethostname()}:{os.getpid()}:{secrets.token_hex(4)}"
 
 
 def jobs_dir(root) -> Path:
@@ -220,21 +225,28 @@ def _default_executor(job: dict, target: str | None, timeout: int) -> dict:
             "target": target}
 
 
-def _claim_due(root, wanted: set[str], now: float) -> dict | None:
+def _claim_due(root, wanted: set[str], now: float,
+               worker_id: str | None = None) -> dict | None:
     """Atomically pick and mark one due job running."""
     directory = jobs_dir(root)
     directory.mkdir(parents=True, exist_ok=True)
     with agentstate.lock(directory / ".claim.lock", timeout=10, stale=60):
         candidates = []
         for job in _all(root):
-            if job.get("status") not in ("queued", "retry"):
+            status_name = job.get("status")
+            expired_lease = (status_name == "running" and
+                             (_parse(job.get("lease_expires_at")) or 0) < now)
+            if status_name not in ("queued", "retry") and not expired_lease:
                 continue
             if wanted and not wanted.intersection(job.get("tags") or []):
                 continue
-            if (_parse(job.get("next_run_at")) or 0) > now:
+            if status_name != "running" and (
+                    _parse(job.get("next_run_at")) or 0) > now:
                 continue
             if not _within_window(job.get("maintenance_window"), now):
                 continue
+            if expired_lease:
+                job["reclaimed_from"] = job.get("lease_owner")
             candidates.append(job)
         if not candidates:
             return None
@@ -246,16 +258,20 @@ def _claim_due(root, wanted: set[str], now: float) -> dict | None:
             return {"_cancelled": True, **job}
         job["status"] = "running"
         job["attempts"] = int(job.get("attempts") or 0) + 1
+        job["lease_owner"] = worker_id or _owner()
+        job["heartbeat_at"] = _now(now)
+        lease = int(job.get("timeout") or 300) + 60
+        job["lease_expires_at"] = _now(now + lease)
         job["updated_at"] = _now(now)
         _save(root, job)
         return job
 
 
 def run_next(root, executor=None, tags: list[str] | None = None,
-             now_ts: float | None = None) -> dict:
+             now_ts: float | None = None, worker_id: str | None = None) -> dict:
     now = now_ts if now_ts is not None else time.time()
     wanted = {str(tag) for tag in (tags or [])}
-    job = _claim_due(root, wanted, now)
+    job = _claim_due(root, wanted, now, worker_id=worker_id)
     if job is None:
         return {"ok": True, "ran": False, "reason": "no due jobs"}
     if job.get("_cancelled"):
@@ -292,10 +308,32 @@ def run_next(root, executor=None, tags: list[str] | None = None,
         job["status"] = "failed"
         job["last_error"] = str(failed[0].get("error") or "target failed")[:300]
     job["updated_at"] = _now(now)
+    job.pop("lease_owner", None)
+    job.pop("lease_expires_at", None)
+    job.pop("heartbeat_at", None)
     _save(root, job)
     return {"ok": True, "ran": True, "job_id": job["id"],
             "status": job["status"], "attempts": job["attempts"],
             "results": results}
+
+
+def heartbeat(root, job_id: str, worker_id: str,
+              seconds: int = 120, now_ts: float | None = None) -> dict:
+    """Extend a running job's lease if this worker still owns it."""
+    job = _load(root, job_id)
+    if not job:
+        return {"ok": False, "error": "job not found"}
+    if job.get("status") != "running":
+        return {"ok": False, "error": f"job is {job.get('status')}, not running"}
+    if job.get("lease_owner") != worker_id:
+        return {"ok": False, "error": "lease owner mismatch"}
+    now = now_ts if now_ts is not None else time.time()
+    job["heartbeat_at"] = _now(now)
+    job["lease_expires_at"] = _now(now + max(10, int(seconds)))
+    job["updated_at"] = _now(now)
+    _save(root, job)
+    return {"ok": True, "job_id": job_id,
+            "lease_expires_at": job["lease_expires_at"]}
 
 
 def run_until_empty(root, executor=None, max_jobs: int = 20,

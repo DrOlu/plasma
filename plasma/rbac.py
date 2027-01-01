@@ -324,24 +324,118 @@ def logout(root, session: str) -> dict:
 
 
 def configure_sso(root, provider: str, issuer: str, client_id: str,
-                  metadata_url: str = "", enabled: bool = True) -> dict:
+                  metadata_url: str = "", enabled: bool = True,
+                  client_secret_env: str = "", group_roles: dict | None = None,
+                  default_role: str = "viewer", redirect_uri: str = "",
+                  scopes: str = "openid email profile") -> dict:
     provider = str(provider).lower()
     if provider not in ("oidc", "saml"):
         return {"ok": False, "error": "provider must be oidc or saml"}
     if not issuer or not client_id:
         return {"ok": False, "error": "issuer and client_id are required"}
+    if default_role not in ROLES:
+        return {"ok": False, "error": f"unknown default role: {default_role}"}
+    if group_roles is not None and not isinstance(group_roles, dict):
+        return {"ok": False, "error": "group_roles must be an object"}
     doc = _load(root)
     doc["sso"] = {
         "enabled": bool(enabled), "provider": provider,
         "issuer": str(issuer)[:300], "client_id": str(client_id)[:300],
         "metadata_url": str(metadata_url)[:400],
+        "client_secret_env": str(client_secret_env)[:120],
+        "redirect_uri": str(redirect_uri)[:400],
+        "scopes": str(scopes)[:200],
+        "group_roles": group_roles or {},
+        "default_role": default_role,
         "configured_at": _now(),
-        "note": "metadata validated by deployment proxy; no shared secret stored",
+        "note": "client secret is read from the named environment variable",
     }
     _save(root, doc)
     audit(root, "rbac.sso_configure", detail={"provider": provider,
                                               "issuer": issuer})
     return {"ok": True, "sso": doc["sso"]}
+
+
+def sso_config(root) -> dict:
+    doc = _load(root)
+    sso = doc.get("sso") or {}
+    return {"enabled": bool(sso.get("enabled")),
+            "provider": sso.get("provider"), "issuer": sso.get("issuer"),
+            "client_id": sso.get("client_id"),
+            "metadata_url": sso.get("metadata_url") or "",
+            "client_secret_env": sso.get("client_secret_env") or "",
+            "redirect_uri": sso.get("redirect_uri") or "",
+            "scopes": sso.get("scopes") or "openid email profile",
+            "group_roles": sso.get("group_roles") or {},
+            "default_role": sso.get("default_role") or "viewer"}
+
+
+def set_scim_token(root) -> dict:
+    token = "plscim_" + secrets.token_urlsafe(24)
+    doc = _load(root)
+    doc["scim"] = {"token_sha256": _hash(token), "created_at": _now()}
+    _save(root, doc)
+    audit(root, "rbac.scim_token")
+    return {"ok": True, "token": token,
+            "note": "store this token; SCIM clients use Bearer auth"}
+
+
+def scim_authorized(root, token: str | None) -> bool:
+    doc = _load(root)
+    stored = str((doc.get("scim") or {}).get("token_sha256") or "")
+    if not stored or not token:
+        return False
+    return secrets.compare_digest(stored, _hash(token))
+
+
+def provision_sso_user(root, email: str, name: str, roles: list[str]) -> dict:
+    email = str(email or "").strip()
+    if not email:
+        raise ValueError("email is required")
+    doc = _load(root)
+    existing = next((u for u in doc["users"].values()
+                     if str(u.get("email") or "").lower() == email.lower()
+                     or str(u.get("name") or "").lower() == email.lower()), None)
+    if existing:
+        existing["email"] = email[:200]
+        if name:
+            existing["name"] = str(name)[:120]
+        existing["roles"] = _normalize_roles(roles)
+        existing["idp"] = "oidc"
+        existing["disabled"] = False
+        user_id = existing["id"]
+    else:
+        user_id = "u-" + secrets.token_hex(6)
+        doc["users"][user_id] = {
+            "id": user_id, "name": str(name or email)[:120],
+            "email": email[:200], "idp": "oidc",
+            "roles": _normalize_roles(roles), "disabled": False,
+            "token_sha256": "", "created_at": _now(),
+        }
+    _save(root, doc)
+    audit(root, "rbac.sso_login", user_id, {"email": email})
+    return {"user_id": user_id, "name": doc["users"][user_id]["name"],
+            "roles": doc["users"][user_id]["roles"]}
+
+
+def issue_session(root, user_id: str) -> dict:
+    user = _load(root)["users"].get(user_id)
+    if not user or user.get("disabled"):
+        return {"ok": False, "error": "user not found or disabled"}
+    session = "plsess_" + secrets.token_urlsafe(24)
+    sessions = _load_sessions(root)
+    sessions["sessions"] = [s for s in sessions["sessions"]
+                            if s.get("expires", "") > _now()]
+    expires = (datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)
+               ).isoformat().replace("+00:00", "Z")
+    sessions["sessions"].append({
+        "sha256": _hash(session), "user_id": user_id,
+        "created_at": _now(), "expires": expires,
+    })
+    sessions["sessions"] = sessions["sessions"][-MAX_SESSIONS:]
+    agentstate.write_json(agentstate.base(root) / SESSIONS_FILE, sessions)
+    return {"ok": True, "session": session, "expires": expires,
+            "user_id": user_id, "name": user["name"], "roles": user["roles"]}
 
 
 def sso_status(root) -> dict:

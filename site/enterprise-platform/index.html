@@ -1229,6 +1229,78 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#210-upgrades" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1.0 upgrades
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2.1.0 upgrades">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#real-oidc-login-and-scim-20-endpoints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Real OIDC login and SCIM 2.0 endpoints
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fleet-worker-leases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fleet worker leases
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#connector-retry-spool" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connector retry spool
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#linuxmacos-process-snapshot-collector" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Linux/macOS process snapshot collector
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#kubernetes-production-manifests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kubernetes production manifests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2274,6 +2346,78 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#210-upgrades" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1.0 upgrades
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2.1.0 upgrades">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#real-oidc-login-and-scim-20-endpoints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Real OIDC login and SCIM 2.0 endpoints
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fleet-worker-leases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fleet worker leases
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#connector-retry-spool" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connector retry spool
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#linuxmacos-process-snapshot-collector" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Linux/macOS process snapshot collector
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#kubernetes-production-manifests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kubernetes production manifests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2534,6 +2678,30 @@ fixtures and reports ATT&amp;CK coverage.</p>
 <li>Live response is dry-run first and cross-platform for file evidence; some
   host persistence/device actions are Windows-specific.</li>
 </ul>
+<h2 id="210-upgrades">2.1.0 upgrades<a class="headerlink" href="#210-upgrades" title="Permanent link">&para;</a></h2>
+<h3 id="real-oidc-login-and-scim-20-endpoints">Real OIDC login and SCIM 2.0 endpoints<a class="headerlink" href="#real-oidc-login-and-scim-20-endpoints" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">rbac</span> <span class="p">-</span><span class="n">-action</span> <span class="n">sso-set</span> <span class="p">-</span><span class="n">-name</span> <span class="n">oidc</span> <span class="p">-</span><span class="n">-value</span> <span class="n">https</span><span class="p">://</span><span class="n">idp</span><span class="p">.</span><span class="n">example</span> <span class="p">-</span><span class="n">-target</span> <span class="n">plasma-web</span> <span class="p">-</span><span class="n">-extra</span> <span class="s1">'{"client_secret_env":"PLASMA_OIDC_SECRET","redirect_uri":"https://console.example/sso/callback","group_roles":{"soc-admins":["admin"]},"default_role":"viewer"}'</span>
+<span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">rbac</span> <span class="p">-</span><span class="n">-action</span> <span class="n">scim-token</span>
+</code></pre></div>
+<ul>
+<li><code>GET /sso/login</code> performs discovery, generates PKCE and state/nonce, and redirects to the IdP authorization endpoint.</li>
+<li><code>GET /sso/callback</code> exchanges the code, verifies the RS256/384/512 ID token against the JWKS (issuer, audience, expiry, nonce), maps groups to roles and issues a console session.</li>
+<li><code>GET /sso/callback</code> uses the client secret from the named environment variable; no secret is stored in <code>rbac.json</code>.</li>
+<li><code>GET|POST /scim/v2/Users</code> requires <code>Authorization: Bearer &lt;scim token&gt;</code> and upserts users.</li>
+</ul>
+<h3 id="fleet-worker-leases">Fleet worker leases<a class="headerlink" href="#fleet-worker-leases" title="Permanent link">&para;</a></h3>
+<p>Jobs carry <code>lease_owner</code>, <code>heartbeat_at</code> and <code>lease_expires_at</code>. A crashed worker's running job is reclaimed after lease expiry; <code>fleetjob --action heartbeat --name JOB --value WORKER</code> extends a lease. Claims remain atomic under a lock.</p>
+<h3 id="connector-retry-spool">Connector retry spool<a class="headerlink" href="#connector-retry-spool" title="Permanent link">&para;</a></h3>
+<p>Failed deliveries are appended to a bounded spool. <code>connector --action spool</code> lists it; <code>connector --action flush</code> retries due items with exponential backoff. Successful deliveries are removed.</p>
+<h3 id="linuxmacos-process-snapshot-collector">Linux/macOS process snapshot collector<a class="headerlink" href="#linuxmacos-process-snapshot-collector" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">platform</span> <span class="p">-</span><span class="n">-action</span> <span class="n">collect</span> <span class="p">-</span><span class="n">-apply</span> <span class="p">-</span><span class="n">-events</span> <span class="n">events</span><span class="p">.</span><span class="n">jsonl</span>
+<span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">platform</span> <span class="p">-</span><span class="n">-action</span> <span class="n">snapshot</span>
+</code></pre></div>
+<p>Reads <code>ps -eo pid=,ppid=,user=,comm=,args=</code> on Linux/macOS, emits only newly seen process rows and flags suspicious command patterns. Run it from a systemd timer or launchd job. It is user-mode and complements (does not replace) auditd/unified-log ingestion.</p>
+<h3 id="kubernetes-production-manifests">Kubernetes production manifests<a class="headerlink" href="#kubernetes-production-manifests" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">enterprise</span> <span class="n">k8s</span> <span class="p">-</span><span class="n">-action</span> <span class="n">manifests</span> <span class="p">-</span><span class="n">-out</span> <span class="n">k8s</span><span class="p">/</span> <span class="p">-</span><span class="n">-value</span> <span class="n">plasma</span><span class="p">:</span><span class="n">2</span><span class="p">.</span><span class="n">1</span><span class="p">.</span><span class="n">0</span> <span class="p">-</span><span class="n">-extra</span> <span class="s1">'{"allowed_registries":["registry.example.com"]}'</span>
+</code></pre></div>
+<p>Renders namespace, hardened Deployment (non-root, read-only root, dropped capabilities, probes), Service, ServiceAccount, ConfigMap policy and a Fail-closed ValidatingWebhookConfiguration. Replace <code>REPLACE_WITH_BASE64_CA</code> after cert-manager/CA injection.</p>
 
 
 
