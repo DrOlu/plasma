@@ -4047,6 +4047,11 @@ def cmd_zeroday_agent(args) -> int:
     return 0
 
 
+def cmd_enterprise(args) -> int:
+    from . import enterprise_cli
+    return enterprise_cli.run(args, _emit)
+
+
 def cmd_zeroday_vaccines(args) -> int:
     from . import vaccine
     try:
@@ -6109,6 +6114,85 @@ def build_parser() -> argparse.ArgumentParser:
     zdvac = zds.add_parser("vaccines", help="find shared behaviour fingerprints in an estate ledger")
     zdvac.add_argument("--estate", default="estate.json")
     zdvac.set_defaults(func=cmd_zeroday_vaccines)
+
+    ent = sub.add_parser(
+        "enterprise",
+        help="enterprise control plane: RBAC/console, policy-as-code, connectors, fleet jobs, live response, intel, cloud, compliance, crypto, Kubernetes, observability, AI governance, platforms, baselines, detection CI")
+    ents = ent.add_subparsers(dest="enterprise_command", required=True)
+
+    def _ent_parser(name, help_text, action_required=True):
+        p = ents.add_parser(name, help=help_text)
+        if action_required:
+            p.add_argument("--action", required=True,
+                           help="sub-action (see plasma help enterprise " + name + ")")
+        p.add_argument("--root", default=_zd_root)
+        p.add_argument("--events", default=_zd_events)
+        p.add_argument("--file", default=None)
+        p.add_argument("--path", action="append", default=None,
+                       help="input path (repeatable where an action takes several)")
+        p.add_argument("--name", default=None)
+        p.add_argument("--display-name", default=None)
+        p.add_argument("--value", default=None)
+        p.add_argument("--target", default=None)
+        p.add_argument("--targets", default=None)
+        p.add_argument("--reason", default=None)
+        p.add_argument("--apply", action="store_true")
+        p.add_argument("--out", default=None)
+        p.add_argument("--extra", default=None, help="JSON payload")
+        p.add_argument("--public-key", default=None)
+        p.add_argument("--private-key", default=None)
+        p.add_argument("--key-file", default=None)
+        p.add_argument("--token", default=None)
+        p.add_argument("--user", default=None)
+        p.add_argument("--roles", default=None)
+        p.add_argument("--url", default=None)
+        p.add_argument("--collection", default=None)
+        p.add_argument("--case", default=None)
+        p.add_argument("--limit", type=int, default=50)
+        p.add_argument("--days", type=int, default=365)
+        p.add_argument("--host", default=None)
+        p.add_argument("--port", type=int, default=8443)
+        p.add_argument("--cert", default=None)
+        p.add_argument("--tls-key", default=None)
+        p.add_argument("--command", default=None)
+        p.add_argument("--group", default=None)
+        p.add_argument("--tags", default=None)
+        p.add_argument("--inventory", default=None)
+        p.add_argument("--idempotency-key", default=None)
+        p.add_argument("--max-attempts", type=int, default=3)
+        p.add_argument("--timeout", type=int, default=300)
+        p.add_argument("--maintenance-window", default=None)
+        p.add_argument("--max-bytes", type=int, default=65536)
+        p.add_argument("--allow-usb", action="store_true", default=None)
+        p.add_argument("--owner", default=None)
+        p.add_argument("--autonomy", default=None)
+        p.add_argument("--allowed-tools", default=None)
+        p.add_argument("--denied-tools", default=None)
+        p.add_argument("--model", default=None)
+        p.set_defaults(func=cmd_enterprise)
+        return p
+
+    _ent_parser("status", "enterprise readiness summary", action_required=False)
+    _ent_parser("console", "serve the RBAC web console and JSON control plane",
+                action_required=False)
+    for _name, _help in (
+        ("rbac", "identity, roles, sessions, SSO config, SCIM, separation of duties"),
+        ("policy", "signed policy-as-code bundles, GitOps apply, drift and rollback"),
+        ("connector", "SIEM, SOAR, ITSM, chat connectors and OCSF/OTel rendering"),
+        ("fleetjob", "durable fleet job queue: submit, run, retry, cancel, groups"),
+        ("live", "quarantine vault, persistence rollback, device policy, evidence custody"),
+        ("intel", "STIX/MISP/TAXII/plain IOC import, signing and local matching"),
+        ("cloud", "Entra, Okta, M365, AWS and GCP audit normalisation"),
+        ("compliance", "continuous controls, WORM evidence chain, legal hold, retention"),
+        ("crypto", "AES-256-GCM state encryption, key generation, signed air-gap bundles"),
+        ("k8s", "Kubernetes admission webhook, runtime audit ingest, image provenance"),
+        ("support", "Prometheus metrics, diagnostics bundle, preflight and SLOs"),
+        ("aigov", "agent registry, least privilege, prompt-injection checks and red-team"),
+        ("platform", "Linux auditd and macOS unified-log ingestion"),
+        ("bench", "CIS/STIG baseline assessment, patch exposure and backup checks"),
+        ("detectci", "Sigma/rule validation, shadow evaluation, fixtures and coverage"),
+    ):
+        _ent_parser(_name, _help)
 
     aud = sub.add_parser("audit", help="agent activity audit (serve + ledger), filterable by session")
     aud.add_argument("--root", default="C:\\ProgramData\\Plasma" if os.name == "nt" else ".plasma")

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.40.0 — 2027-01-01
+
+- **Enterprise control plane and platform.** New `plasma enterprise` command group (318 served commands) with 17 subcommands:
+  - **Identity and console.** `plasma/rbac.py` and `plasma/console.py`: local users and one-time tokens, capability roles (viewer/analyst/responder/approver/admin/auditor), four-eyes approvals, break-glass with audited reason, hash-chained RBAC audit, OIDC/SAML metadata and SCIM JSON sync. Web console serves an HTML dashboard and `/api/status|findings|approvals|approve|login` over bounded local/estate state.
+  - **Policy-as-code.** `plasma/policycode.py`: Ed25519-signed bundles with ring, whitelisted config sections, selector overrides, apply with backup/journal, drift verification and rollback.
+  - **Integration bus.** `plasma/connectors.py`: Splunk HEC, Sentinel, Elastic, QRadar, syslog, OCSF-style finding events (2001), OpenTelemetry logs, ServiceNow, Jira, PagerDuty, Opsgenie, Slack, Teams and webhook connectors. Dry-run by default; secrets stay in env/file and are scrubbed from state/journal.
+  - **Fleet orchestration.** `plasma/fleetjobs.py`: durable JSON job queue with allowlisted commands, per-target isolated results, exponential backoff, idempotency keys, tags, maintenance windows, cancel/retry and partial status.
+  - **Live response/DFIR.** `plasma/liveresponse.py`: hash-verified quarantine vault with restore, bounded evidence collection with per-row hash chain and verification, persistence rollback plans (registry Run, scheduled task, service, startup), USB device policy.
+  - **Threat intel and cloud/identity.** `plasma/threatintel.py`: STIX 2.1, MISP, plain IOC and TAXII fetch, optional Ed25519 signing, expiry/cap handling, local matching and blocklist export. `plasma/identitycloud.py`: Entra, Okta, M365, AWS CloudTrail and GCP audit normalisation into `kind=auth|cloud` rows.
+  - **Kubernetes.** `plasma/k8s.py`: AdmissionReview v1 webhook (privileged/host namespaces/hostPath/registry/digest/latest/non-root/limits/capabilities/read-only enforcement, exempt namespaces, dry-run warnings), runtime audit ingest with `k8s_exec`, RBAC and secret findings, and Ed25519 SLSA-style image provenance verification with optional registry manifest digest check. HTTPS admission server.
+  - **Compliance and crypto.** `plasma/compliance_ext.py`: 8 continuous controls with SOC2/ISO27001/PCI/NIST/HIPAA/GDPR/NIS2/DORA mappings, hash-chained signed WORM evidence vault, legal hold and authorized retention. `plasma/cryptostore.py`: AES-256-GCM state encryption, 0600 key files/env keys, FIPS deployment signal and signed air-gap bundles.
+  - **Supportability, AI governance, platforms, baselines, detection CI.** Prometheus metrics, redacted diagnostics zip, preflight and SLO (`support.py`); agent registry/least-privilege/prompt-injection red-team (`aigov.py`); Linux auditd and macOS unified-log ingest (`platforms.py`); CIS/STIG facts assessment, patch exposure and backup checks (`bench.py`); Sigma/tap validation, shadow evaluation, positive/negative fixtures and coverage (`detectci.py`).
+- **Docs/help.** `docs/enterprise-platform.md`, `plasma help enterprise ...` entries, CLI reference and website updates.
+- **Tests.** 1369 collected, 1348 passed, 21 skipped; ruff clean. No live Windows estate run is claimed for 1.40; all new enterprise paths are unit/CLI tested with injected transports and runners.
 ## 1.39.0 — 2027-01-01
 
 - **Lake-less zero-day evidence ladder.** New `zeroday` command group and `plasma/zeroday.py`:

@@ -981,6 +981,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../enterprise-platform/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enterprise platform
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../plugin-api/" class="md-nav__link">
         
   
@@ -1837,6 +1865,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1400-2027-01-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.40.0 — 2027-01-01
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#1390-2027-01-01" class="md-nav__link">
@@ -3201,6 +3240,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#1400-2027-01-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.40.0 — 2027-01-01
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#1390-2027-01-01" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4541,6 +4591,21 @@
 
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<h2 id="1400-2027-01-01">1.40.0 — 2027-01-01<a class="headerlink" href="#1400-2027-01-01" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Enterprise control plane and platform.</strong> New <code>plasma enterprise</code> command group (318 served commands) with 17 subcommands:</li>
+<li><strong>Identity and console.</strong> <code>plasma/rbac.py</code> and <code>plasma/console.py</code>: local users and one-time tokens, capability roles (viewer/analyst/responder/approver/admin/auditor), four-eyes approvals, break-glass with audited reason, hash-chained RBAC audit, OIDC/SAML metadata and SCIM JSON sync. Web console serves an HTML dashboard and <code>/api/status|findings|approvals|approve|login</code> over bounded local/estate state.</li>
+<li><strong>Policy-as-code.</strong> <code>plasma/policycode.py</code>: Ed25519-signed bundles with ring, whitelisted config sections, selector overrides, apply with backup/journal, drift verification and rollback.</li>
+<li><strong>Integration bus.</strong> <code>plasma/connectors.py</code>: Splunk HEC, Sentinel, Elastic, QRadar, syslog, OCSF-style finding events (2001), OpenTelemetry logs, ServiceNow, Jira, PagerDuty, Opsgenie, Slack, Teams and webhook connectors. Dry-run by default; secrets stay in env/file and are scrubbed from state/journal.</li>
+<li><strong>Fleet orchestration.</strong> <code>plasma/fleetjobs.py</code>: durable JSON job queue with allowlisted commands, per-target isolated results, exponential backoff, idempotency keys, tags, maintenance windows, cancel/retry and partial status.</li>
+<li><strong>Live response/DFIR.</strong> <code>plasma/liveresponse.py</code>: hash-verified quarantine vault with restore, bounded evidence collection with per-row hash chain and verification, persistence rollback plans (registry Run, scheduled task, service, startup), USB device policy.</li>
+<li><strong>Threat intel and cloud/identity.</strong> <code>plasma/threatintel.py</code>: STIX 2.1, MISP, plain IOC and TAXII fetch, optional Ed25519 signing, expiry/cap handling, local matching and blocklist export. <code>plasma/identitycloud.py</code>: Entra, Okta, M365, AWS CloudTrail and GCP audit normalisation into <code>kind=auth|cloud</code> rows.</li>
+<li><strong>Kubernetes.</strong> <code>plasma/k8s.py</code>: AdmissionReview v1 webhook (privileged/host namespaces/hostPath/registry/digest/latest/non-root/limits/capabilities/read-only enforcement, exempt namespaces, dry-run warnings), runtime audit ingest with <code>k8s_exec</code>, RBAC and secret findings, and Ed25519 SLSA-style image provenance verification with optional registry manifest digest check. HTTPS admission server.</li>
+<li><strong>Compliance and crypto.</strong> <code>plasma/compliance_ext.py</code>: 8 continuous controls with SOC2/ISO27001/PCI/NIST/HIPAA/GDPR/NIS2/DORA mappings, hash-chained signed WORM evidence vault, legal hold and authorized retention. <code>plasma/cryptostore.py</code>: AES-256-GCM state encryption, 0600 key files/env keys, FIPS deployment signal and signed air-gap bundles.</li>
+<li><strong>Supportability, AI governance, platforms, baselines, detection CI.</strong> Prometheus metrics, redacted diagnostics zip, preflight and SLO (<code>support.py</code>); agent registry/least-privilege/prompt-injection red-team (<code>aigov.py</code>); Linux auditd and macOS unified-log ingest (<code>platforms.py</code>); CIS/STIG facts assessment, patch exposure and backup checks (<code>bench.py</code>); Sigma/tap validation, shadow evaluation, positive/negative fixtures and coverage (<code>detectci.py</code>).</li>
+<li><strong>Docs/help.</strong> <code>docs/enterprise-platform.md</code>, <code>plasma help enterprise ...</code> entries, CLI reference and website updates.</li>
+<li><strong>Tests.</strong> 1369 collected, 1348 passed, 21 skipped; ruff clean. No live Windows estate run is claimed for 1.40; all new enterprise paths are unit/CLI tested with injected transports and runners.</li>
+</ul>
 <h2 id="1390-2027-01-01">1.39.0 — 2027-01-01<a class="headerlink" href="#1390-2027-01-01" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Lake-less zero-day evidence ladder.</strong> New <code>zeroday</code> command group and <code>plasma/zeroday.py</code>:</li>

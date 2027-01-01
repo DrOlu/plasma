@@ -82,6 +82,7 @@ GROUPS = [
         "control", "evidence", "assurance",
     ]),
     ("deploy", "Updates and deployment", ["update", "ring", "rollback"]),
+    ("enterprise", "Enterprise platform", ["enterprise"]),
 ]
 
 
@@ -4595,5 +4596,76 @@ chain; posture includes the same check.""",
      ("Write now", "plasma watch heartbeat --write")],
     safety=READ_ONLY,
 ))
+
+
+_add("enterprise", _c(
+    "enterprise control plane and integrations",
+    """The enterprise command group surfaces governance, integration and
+platform features: RBAC/SSO and a web console, signed policy-as-code,
+SIEM/SOAR/ITSM/chat connectors, durable fleet jobs, quarantine and evidence
+custody, threat intel, cloud/identity normalisation, compliance WORM
+evidence, state encryption/air-gap, Kubernetes admission and provenance,
+supportability, AI governance, Linux/macOS ingestion, CIS/STIG baselines and
+detection CI. Subcommands take an --action; see each help page.""",
+    [
+        ("Status", "plasma enterprise status"),
+        ("RBAC", "plasma enterprise rbac --action init --value admin"),
+        ("Policy", "plasma enterprise policy --action validate --path policy.json"),
+        ("Kubernetes", "plasma enterprise k8s --action validate --path review.json"),
+    ],
+    safety=LOCAL_WRITE,
+    see_also=["enterprise rbac", "enterprise policy", "enterprise k8s"],
+))
+
+for _name, _summary, _example, _safety, _notes in [
+    ("status", "enterprise readiness summary", "plasma enterprise status", READ_ONLY,
+     ["Aggregates RBAC, policy, connectors, jobs, intel, compliance and Kubernetes status."]),
+    ("console", "serve the RBAC web console and JSON API", "plasma enterprise console --host 127.0.0.1 --port 8443 --cert cert.pem --tls-key key.pem", NETWORK,
+     ["Local RBAC tokens sign in; SSO metadata is exposed at /api/sso.",
+      "Console is a read/control plane over bounded local/estate state."]),
+    ("rbac", "users, roles, sessions, SSO metadata, SCIM and break-glass", "plasma enterprise rbac --action add-user --name analyst --roles analyst --value analyst@example.com", LOCAL_WRITE,
+     ["Roles: viewer, analyst, responder, approver, admin, auditor.",
+      "High-impact approvals enforce four-eyes; break-glass use is audited."]),
+    ("policy", "signed policy-as-code bundles, apply, drift and rollback", "plasma enterprise policy --action apply --path bundle.json --public-key trusted.pub --apply", LOCAL_WRITE,
+     ["Bundles are Ed25519-signed; apply keeps a backup and is journaled.",
+      "Only whitelisted config sections can be written to config.json."]),
+    ("connector", "SIEM, SOAR, ITSM, chat connectors and OCSF/OTel", "plasma enterprise connector --action test --name sentinel --apply", NETWORK,
+     ["Dry-run renders the payload without network access.",
+      "Secrets stay in token_env/token_file and never enter state/journals."]),
+    ("fleetjob", "durable fleet job queue with retries and maintenance windows", "plasma enterprise fleetjob --action submit --command 'health' --targets WS1,WS2 --idempotency-key daily-1", LOCAL_WRITE,
+     ["Commands are allowlisted; per-target failures are isolated with bounded backoff.",
+      "Maintenance windows use the --maintenance-window JSON start_hour/end_hour (UTC)."]),
+    ("live", "quarantine vault, persistence rollback, device policy, evidence", "plasma enterprise live --action collect --case IR-1 --path C:\\evidence\\file.bin --apply", PLAN_GATED,
+     ["All host changes are dry-run by default; --apply is explicit.",
+      "Evidence collection copies bounded files and builds a hash chain with a manifest."]),
+    ("intel", "STIX/MISP/TAXII/plain IOC import, signing and local matching", "plasma enterprise intel --action import-stix --path bundle.json --private-key key.pem", NETWORK,
+     ["Indicators are normalised, expiry-checked and capped.",
+      "Matching runs locally over bounded event rows; export returns only IP/domain indicators."]),
+    ("cloud", "Entra, Okta, M365, AWS and GCP audit normalisation", "plasma enterprise cloud --action ingest --name aws --path cloudtrail.json --apply", LOCAL_WRITE,
+     ["Parsing is deterministic and offline; --apply appends bounded rows to the event store.",
+      "Providers: entra, okta, m365, aws, gcp."]),
+    ("compliance", "continuous controls, WORM evidence chain, legal hold", "plasma enterprise compliance --action worm-export --private-key key.pem", LOCAL_WRITE,
+     ["Controls report unknown or gap honestly; evidence is hash-chained.",
+      "Legal hold refuses retention purge for the held case."]),
+    ("crypto", "AES-256-GCM state encryption, keys and signed air-gap bundles", "plasma enterprise crypto --action encrypt --path state.json --key-file state.key", LOCAL_WRITE,
+     ["Keys are 32-byte files (0600) or an environment variable.",
+      "FIPS mode is a deployment signal; use a validated module where required."]),
+    ("k8s", "Kubernetes admission, runtime audit and image provenance", "plasma enterprise k8s --action validate --path admissionreview.json", NETWORK,
+     ["AdmissionReview v1 webhook validates Pods against the k8s policy.",
+      "verify-provenance checks an Ed25519-signed subject digest; --apply fetches the registry manifest digest."]),
+    ("support", "Prometheus metrics, diagnostics, preflight and SLOs", "plasma enterprise support --action metrics --root C:\\ProgramData\\Plasma", READ_ONLY,
+     ["Diagnostics bundles exclude raw events and are size-bounded."]),
+    ("aigov", "agent registry, privilege checks and prompt-injection red-team", "plasma enterprise aigov --action register --name triage-bot --autonomy read --allowed-tools inbox_pull", LOCAL_WRITE,
+     ["Registry and red-team are advisory metadata; enforcement remains policy/approval."]),
+    ("platform", "Linux auditd and macOS unified-log ingestion", "plasma enterprise platform --action ingest --name linux --path audit.log --apply", LOCAL_WRITE,
+     ["Rows are normalised into the common PlasmaEvent contract."]),
+    ("bench", "CIS/STIG baseline assessment, patch exposure, backup checks", "plasma enterprise bench --action cis --path facts.json", READ_ONLY,
+     ["Unknown facts are reported unknown, never passed.",
+      "patch exposure compares installed KBs with vulnerability fixed_by lists."]),
+    ("detectci", "Sigma/rule validation, shadow evaluation, fixtures and coverage", "plasma enterprise detectci --action shadow --path sensors/plasma-tap-rules.json --events events.jsonl", READ_ONLY,
+     ["Shadow mode never applies or alerts; it reports which rules would match.",
+      "Fixtures require positive matches and no negative matches."]),
+]:
+    _add("enterprise " + _name, _c(_summary, "Enterprise subcommand: " + _summary + ". Use --action to select the operation; run with --help for all arguments.", [("Example", _example)], safety=_safety, notes=_notes))
 
 # END_OF_HELP_SOURCE

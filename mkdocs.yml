@@ -49,6 +49,7 @@ nav:
       - Profiles and anomaly scores: profile-anomaly.md
       - Zero-day evidence ladder: zero-day.md
       - Swarm defence: swarm-defense.md
+      - Enterprise platform: enterprise-platform.md
       - Plugins: plugin-api.md
       - File integrity (FIM): fim.md
       - Sigma conversion: sigma.md

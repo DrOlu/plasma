@@ -53,6 +53,31 @@ shapes, never raw commands or addresses; the estate vaccine carries only
 64-bit SimHash/band fingerprints and counts. See [Zero-day evidence
 ladder](zero-day.md) and `plasma help zeroday`.
 
+## Enterprise platform
+
+```text
+plasma enterprise status
+plasma enterprise console [--host 127.0.0.1 --port 8443 --cert CERT --tls-key KEY]
+plasma enterprise rbac --action init|add-user|list-users|assign|disable|check|approve-check|login|verify|logout|sso-set|sso-status|scim|breakglass|audit-verify|status
+plasma enterprise policy --action keygen|validate|sign|diff|resolve|apply|drift|rollback|status
+plasma enterprise connector --action list|add|remove|render|test|send|export
+plasma enterprise fleetjob --action submit|status|list|cancel|retry|run|stats
+plasma enterprise live --action quarantine|restore|list|persistence|device|collect|verify-evidence
+plasma enterprise intel --action import-stix|import-misp|import-plain|status|match|export-blocklist|fetch-taxii
+plasma enterprise cloud --action ingest|normalize|summary
+plasma enterprise compliance --action controls|worm-export|worm-verify|legalhold|retention
+plasma enterprise crypto --action keygen|encrypt|decrypt|status|airgap-create|airgap-verify
+plasma enterprise k8s --action policy-show|policy-set|validate|serve|runtime-ingest|verify-provenance|sign-provenance|manifest-digest
+plasma enterprise support --action metrics|diagnostics|preflight|slo
+plasma enterprise aigov --action register|list|revoke|evaluate|redteam
+plasma enterprise platform --action parse|ingest
+plasma enterprise bench --action cis|stig|exposure|backup
+plasma enterprise detectci --action validate-sigma|validate-rules|shadow|test|coverage
+```
+
+All actions print JSON; use `plasma help enterprise <name>` for examples and
+safety notes. See [Enterprise platform](enterprise-platform.md).
+
 ## Plugins, ingest and export
 
 ```text
