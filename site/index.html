@@ -456,6 +456,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Quick start">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#package-managers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package managers
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2969,6 +2986,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Quick start">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#package-managers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package managers
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4024,6 +4058,17 @@ The endpoint can explain itself &mdash; without shipping its diary anywhere.</p>
 </code></pre></div>
 <p>Every command prints JSON and uses meaningful exit codes, so it composes
 with Task Scheduler, cron or another agent.</p>
+<h3 id="package-managers">Package managers<a class="headerlink" href="#package-managers" title="Permanent link">&para;</a></h3>
+<p>Scoop is live now:</p>
+<div class="highlight"><pre><span></span><code><span class="n">scoop</span> <span class="n">bucket</span> <span class="n">add</span> <span class="n">plasma</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">DrOlu</span><span class="p">/</span><span class="n">scoop-bucket</span>
+<span class="n">scoop</span> <span class="n">install</span> <span class="n">plasma</span><span class="p">/</span><span class="n">plasma</span>
+</code></pre></div>
+<p>Winget package <code>DrOlu.Plasma</code> 2.4.0 has been submitted to
+<code>microsoft/winget-pkgs</code> and is pending Microsoft review. Once accepted:</p>
+<div class="highlight"><pre><span></span><code><span class="n">winget</span> <span class="n">install</span> <span class="p">-</span><span class="n">-id</span> <span class="n">DrOlu</span><span class="p">.</span><span class="n">Plasma</span> <span class="p">-</span><span class="o">-exact</span>
+</code></pre></div>
+<p>Both install the <code>plasma</code> CLI. Run <code>plasma install</code> from an elevated
+PowerShell to provision sensors and services.</p>
 <h2 id="enterprise-deployment">Enterprise deployment<a class="headerlink" href="#enterprise-deployment" title="Permanent link">&para;</a></h2>
 <p>Planning an AD-domain rollout? Start with <a href="enterprise-deployment/">Enterprise deployment</a>:
 prerequisites, GPO/SCCM/Intune install, configuration, fleet desk, canary shield,

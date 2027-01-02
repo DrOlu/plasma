@@ -56,6 +56,23 @@ MINIMAL mode (identity + ETW tap + canaries/memory, no always-on WHIDS):
 
 The installer verifies the embedded manifest and payload hashes, picks FULL or MINIMAL, stages the instance and sensors, writes `C:\ProgramData\Plasma\config.json`, registers `PlasmaWatch`, `PlasmaUpdate`, `PlasmaWhidsWatchdog` and identity-pull tasks, adds `AtStartup` and `StartWhenAvailable` to the watch/watchdog tasks, and flips the `current` junction. `plasma install --force` is the supported repair path.
 
+## Package managers
+
+Scoop (available now):
+
+```powershell
+scoop bucket add plasma https://github.com/DrOlu/scoop-bucket
+scoop install plasma/plasma
+```
+
+Winget package `DrOlu.Plasma` 2.4.0 has been submitted to `microsoft/winget-pkgs` (PR #525286) and is pending Microsoft review. Once accepted:
+
+```powershell
+winget install --id DrOlu.Plasma --exact
+```
+
+Both package managers install the `plasma` CLI. Run `plasma install` from an elevated PowerShell to provision sensors and services.
+
 ## MSI, GPO, SCCM and Intune
 
 ```powershell

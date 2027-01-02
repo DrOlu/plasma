@@ -560,6 +560,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#package-managers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package managers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#first-checks" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2116,6 +2127,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#package-managers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package managers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#first-checks" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2300,6 +2322,17 @@
 <li>flips <code>instances\current</code> to the new version atomically;</li>
 <li>reports the whole decision as JSON.</li>
 </ol>
+<h2 id="package-managers">Package managers<a class="headerlink" href="#package-managers" title="Permanent link">&para;</a></h2>
+<p>Scoop is available now:</p>
+<div class="highlight"><pre><span></span><code><span class="n">scoop</span> <span class="n">bucket</span> <span class="n">add</span> <span class="n">plasma</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">DrOlu</span><span class="p">/</span><span class="n">scoop-bucket</span>
+<span class="n">scoop</span> <span class="n">install</span> <span class="n">plasma</span><span class="p">/</span><span class="n">plasma</span>
+</code></pre></div>
+<p>Winget package <code>DrOlu.Plasma</code> 2.4.0 has been submitted to
+<code>microsoft/winget-pkgs</code> and is pending Microsoft review. Once accepted:</p>
+<div class="highlight"><pre><span></span><code><span class="n">winget</span> <span class="n">install</span> <span class="p">-</span><span class="n">-id</span> <span class="n">DrOlu</span><span class="p">.</span><span class="n">Plasma</span> <span class="p">-</span><span class="o">-exact</span>
+</code></pre></div>
+<p>Both install the <code>plasma</code> CLI. Run <code>plasma install</code> from an elevated
+PowerShell to provision sensors and services.</p>
 <h2 id="first-checks">First checks<a class="headerlink" href="#first-checks" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">plasma</span> <span class="n">health</span>          <span class="c"># verdict: ok | degraded | down, with per-check detail</span>
 <span class="n">plasma</span> <span class="n">status</span> <span class="p">-</span><span class="n">-events</span> <span class="n">C</span><span class="p">:\</span><span class="n">ProgramData</span><span class="p">\</span><span class="n">Plasma</span><span class="p">\</span><span class="n">data</span><span class="p">\</span><span class="n">events</span><span class="p">.</span><span class="n">jsonl</span>

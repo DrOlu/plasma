@@ -67,6 +67,25 @@ plasma query --kind alert --min-score 0.7 --since 24h
 Every command prints JSON and uses meaningful exit codes, so it composes
 with Task Scheduler, cron or another agent.
 
+### Package managers
+
+Scoop is live now:
+
+```powershell
+scoop bucket add plasma https://github.com/DrOlu/scoop-bucket
+scoop install plasma/plasma
+```
+
+Winget package `DrOlu.Plasma` 2.4.0 has been submitted to
+`microsoft/winget-pkgs` and is pending Microsoft review. Once accepted:
+
+```powershell
+winget install --id DrOlu.Plasma --exact
+```
+
+Both install the `plasma` CLI. Run `plasma install` from an elevated
+PowerShell to provision sensors and services.
+
 ## Enterprise deployment
 
 Planning an AD-domain rollout? Start with [Enterprise deployment](enterprise-deployment.md):

@@ -141,6 +141,26 @@ Windows install:
 .\packaging\verify.ps1 -Bundle C:\ProgramData\Plasma\current -EventsPath C:\ProgramData\Plasma\data\events.jsonl
 ```
 
+## Package managers
+
+Scoop (available now):
+
+```powershell
+scoop bucket add plasma https://github.com/DrOlu/scoop-bucket
+scoop install plasma/plasma
+```
+
+Winget: package `DrOlu.Plasma` 2.4.0 has been submitted to
+`microsoft/winget-pkgs` (PR #525286) and is pending Microsoft review. Once
+accepted:
+
+```powershell
+winget install --id DrOlu.Plasma --exact
+```
+
+Both package the `plasma` CLI. Run `plasma install` from an elevated
+PowerShell to provision sensors and services on the endpoint.
+
 ## Frozen instance
 
 Eighteen read-only probes (2.4.0): the ten event/graph probes

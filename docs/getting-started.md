@@ -52,6 +52,25 @@ The installer:
 6. flips `instances\current` to the new version atomically;
 7. reports the whole decision as JSON.
 
+## Package managers
+
+Scoop is available now:
+
+```powershell
+scoop bucket add plasma https://github.com/DrOlu/scoop-bucket
+scoop install plasma/plasma
+```
+
+Winget package `DrOlu.Plasma` 2.4.0 has been submitted to
+`microsoft/winget-pkgs` and is pending Microsoft review. Once accepted:
+
+```powershell
+winget install --id DrOlu.Plasma --exact
+```
+
+Both install the `plasma` CLI. Run `plasma install` from an elevated
+PowerShell to provision sensors and services.
+
 ## First checks
 
 ```powershell

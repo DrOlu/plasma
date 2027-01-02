@@ -15,6 +15,26 @@ canonical `bin\plasma.exe` and restarts the registered tasks, so an upgrade
 leaves the running node reporting the package version rather than the
 previous release.
 
+## Package managers
+
+Scoop is available now:
+
+```powershell
+scoop bucket add plasma https://github.com/DrOlu/scoop-bucket
+scoop install plasma/plasma
+```
+
+Winget package `DrOlu.Plasma` 2.4.0 has been submitted to
+`microsoft/winget-pkgs` (PR #525286) and is pending Microsoft review. Once
+accepted:
+
+```powershell
+winget install --id DrOlu.Plasma --exact
+```
+
+Both package managers install the `plasma` CLI; run `plasma install` from an
+elevated PowerShell to provision sensors and services.
+
 ## Silent install
 
 ```powershell
