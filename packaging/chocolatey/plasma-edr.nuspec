@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>plasma-edr</id>
+    <version>2.4.0</version>
+    <title>Plasma EDR</title>
+    <authors>Hyperspace Technologies</authors>
+    <owners>DrOlu</owners>
+    <projectUrl>https://drolu.github.io/plasma/</projectUrl>
+    <packageSourceUrl>https://github.com/DrOlu/plasma/tree/main/packaging/chocolatey</packageSourceUrl>
+    <projectSourceUrl>https://github.com/DrOlu/plasma</projectSourceUrl>
+    <docsUrl>https://drolu.github.io/plasma/</docsUrl>
+    <bugTrackerUrl>https://github.com/DrOlu/plasma/issues</bugTrackerUrl>
+    <tags>edr security endpoint-detection incident-response windows neuralos</tags>
+    <summary>Lake-less, agent-native Windows EDR with a frozen on-device neuralOS brain.</summary>
+    <description>Plasma is a lake-less, agent-native Windows endpoint detection and response platform. Telemetry stays on the endpoint in bounded local stores; a frozen 121M on-device neuralOS instance selects from 18 read-only probes over events, graphs, host assessment, exposure, ITDR, fleet jobs, playbooks, supply chain, tenants and enterprise readiness. Response is plan-gated, journaled and reversible.
+
+This package installs the plasma CLI. Run "plasma install" from an elevated PowerShell to provision sensors and services on the endpoint.</description>
+    <releaseNotes>https://github.com/DrOlu/plasma/releases/tag/v2.4.0</releaseNotes>
+    <copyright>Copyright (c) Hyperspace Technologies</copyright>
+    <licenseUrl>https://github.com/DrOlu/plasma/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

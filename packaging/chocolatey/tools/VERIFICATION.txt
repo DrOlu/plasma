@@ -1,0 +1,11 @@
+VERIFICATION
+Verification is intended to assist the Chocolatey moderators and community in
+verifying that this package's contents are trustworthy.
+
+The package installs the official Plasma 2.4.0 Windows x64 executable directly
+from the GitHub release:
+
+  1. Download https://github.com/DrOlu/plasma/releases/download/v2.4.0/plasma-2.4.0-windows-x64.exe
+  2. SHA256: 742E2F6A60C8872BA0224B62489A14A1F191891BE3C9FFD12F2B90FA2727DF8B
+  3. Compare against https://github.com/DrOlu/plasma/releases/download/v2.4.0/SHA256SUMS
+  4. Verify the Authenticode signer with Get-AuthenticodeSignature.
