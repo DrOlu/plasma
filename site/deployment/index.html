@@ -2183,8 +2183,12 @@ previous release.</p>
 accepted:</p>
 <div class="highlight"><pre><span></span><code><span class="n">winget</span> <span class="n">install</span> <span class="p">-</span><span class="n">-id</span> <span class="n">DrOlu</span><span class="p">.</span><span class="n">Plasma</span> <span class="p">-</span><span class="o">-exact</span>
 </code></pre></div>
-<p>Both package managers install the <code>plasma</code> CLI; run <code>plasma install</code> from an
-elevated PowerShell to provision sensors and services.</p>
+<p>Chocolatey: the <code>plasma-edr</code> 2.4.0 package has been pushed to the
+Chocolatey community repository and is pending moderation. Once approved:</p>
+<div class="highlight"><pre><span></span><code><span class="n">choco</span> <span class="n">install</span> <span class="n">plasma-edr</span> <span class="n">-y</span>
+</code></pre></div>
+<p>All three package managers install the <code>plasma</code> CLI; run <code>plasma install</code> from
+an elevated PowerShell to provision sensors and services.</p>
 <h2 id="silent-install">Silent install<a class="headerlink" href="#silent-install" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">msiexec</span> <span class="p">/</span><span class="n">i</span> <span class="n">plasma</span><span class="p">-</span><span class="n">2</span><span class="p">.</span><span class="n">4</span><span class="p">.</span><span class="n">0-windows-x64</span><span class="p">.</span><span class="n">msi</span> <span class="p">/</span><span class="n">qn</span>
 </code></pre></div>

@@ -250,6 +250,7 @@ Passive-first: inventory, configuration findings, offline exposure matching, loc
 - **MSI:** `msiexec /i plasma-2.4.0-windows-x64.msi /qn PLASMA_ROOT="D:\Plasma"` for GPO/Intune/SCCM deployment.
 - **Scoop:** `scoop bucket add plasma https://github.com/DrOlu/scoop-bucket` then `scoop install plasma/plasma` (available now).
 - **Winget:** package `DrOlu.Plasma` 2.4.0 is submitted to `microsoft/winget-pkgs` and pending Microsoft review; once accepted, `winget install --id DrOlu.Plasma --exact`.
+- **Chocolatey:** package `plasma-edr` 2.4.0 has been pushed to the Chocolatey community repository and is pending moderation; once approved, `choco install plasma-edr -y`.
 - **Health:** `plasma health`, `plasma status`, `plasma watch once`, `plasma whids status`, `plasma tap status`.
 - **Updates:** signed self-update with pinned signer thumbprints, staged rings and rollback (`plasma update auto`, `plasma ring`, `plasma rollback`).
 - **Bundle path:** `plasma bundle build --out dist --version 2.4.0`, `plasma manifest verify --dir dist/plasma-2.4.0`, then `.\packaging\install.ps1 -Bundle .\dist\plasma-2.4.0`.

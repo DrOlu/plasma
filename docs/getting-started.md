@@ -68,7 +68,14 @@ Winget package `DrOlu.Plasma` 2.4.0 has been submitted to
 winget install --id DrOlu.Plasma --exact
 ```
 
-Both install the `plasma` CLI. Run `plasma install` from an elevated
+Chocolatey: the `plasma-edr` 2.4.0 package has been pushed to the
+Chocolatey community repository and is pending moderation. Once approved:
+
+```powershell
+choco install plasma-edr -y
+```
+
+All three install the `plasma` CLI. Run `plasma install` from an elevated
 PowerShell to provision sensors and services.
 
 ## First checks
