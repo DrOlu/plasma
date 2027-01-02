@@ -5,7 +5,7 @@
     <version>2.4.0</version>
     <title>Plasma EDR</title>
     <authors>Hyperspace Technologies</authors>
-    <owners>DrOlu</owners>
+    <owners>seyi.akin</owners>
     <projectUrl>https://drolu.github.io/plasma/</projectUrl>
     <packageSourceUrl>https://github.com/DrOlu/plasma/tree/main/packaging/chocolatey</packageSourceUrl>
     <projectSourceUrl>https://github.com/DrOlu/plasma</projectSourceUrl>
